@@ -10,6 +10,10 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Hardlink purge and deployment cleanup no longer hang for minutes on deep game
+  trees by listing direct directory entries instead of relying on `turbowalk`'s
+  non-Windows fallback when `recurse` is `false`. (#44)
+
 ## 2.11.0-2 - 2026-11-27
 
 - Hardlink and move deployment no longer refuse games that put their mods in
