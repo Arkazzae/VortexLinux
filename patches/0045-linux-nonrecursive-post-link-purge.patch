@@ -1,0 +1,92 @@
+diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
+index d2f49ea..5068493 100644
+--- a/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
++++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
+@@ -273,3 +273,31 @@ for (const method of ["hardlink", "symlink"] as const) {
+     },
+   );
+ }
++
++test.runIf(process.platform === "linux")(
++  "postLinkPurge traverses each directory once instead of exponentially on deep trees",
++  async ({ makeDeployment }) => {
++    const deepDir = Array.from({ length: 14 }, (_, idx) => `d${idx + 1}`).join("/");
++    const h = makeDeployment({
++      files: {
++        [`${deepDir}/mod.txt`]: "modded",
++        "kept/nested/keep.txt": "keep",
++      },
++    });
++    await h.deploy();
++    // Leave an untracked file in kept/nested so kept/ and kept/nested/ stay after purge.
++    nodeFs.writeFileSync(h.inGame("kept/nested/user.txt"), "user");
++
++    const postLinkPurgeSpy = vi.spyOn(
++      h.method as unknown as { postLinkPurge: (...args: unknown[]) => unknown },
++      "postLinkPurge",
++    );
++
++    await h.method.purge(h.stagingDir, h.gameDir, "skyrimse");
++
++    // 1 root + 14 mod dirs + 2 kept dirs = 17 directories total (would be >16k with recursive turbowalk).
++    expect(postLinkPurgeSpy).toHaveBeenCalledTimes(17);
++    expect(nodeFs.existsSync(h.inGame("d1"))).toBe(false);
++    expect(nodeFs.readFileSync(h.inGame("kept/nested/user.txt"), "utf8")).toBe("user");
++  },
++);
+diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
+index 9cce950..a5831fc 100644
+--- a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
++++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
+@@ -1,4 +1,4 @@
+-import { lstat } from "node:fs/promises";
++import { lstat, readdir } from "node:fs/promises";
+ import * as path from "path";
+ 
+ import {
+@@ -898,12 +898,12 @@ abstract class LinkingActivator implements IDeploymentMethod {
+     let empty = true;
+     let queue = Promise.resolve();
+ 
+-    let allEntries: IEntry[] = [];
++    let allEntries: Array<Pick<IEntry, "filePath" | "isDirectory">> = [];
+ 
+     const taggedForRemoval =
+       directoryCleaning === "all"
+         ? () => true
+-        : (entries: IEntry[]) =>
++        : (entries: Array<Pick<IEntry, "filePath" | "isDirectory">>) =>
+             entries.find(
+               (entry) => !entry.isDirectory && LinkingActivator.isTagName(entry.filePath),
+             ) !== undefined;
+@@ -912,13 +912,23 @@ abstract class LinkingActivator implements IDeploymentMethod {
+       .then(() => {
+         // finalize also calls this directly with the game's logical mod path.
+         baseDir = resolveCaseInsensitiveSync(baseDir);
+-        return turbowalk(
+-          baseDir,
+-          (entries) => {
+-            allEntries = allEntries.concat(entries);
+-          },
+-          { recurse: false, skipHidden: false, skipLinks: false },
+-        );
++        if (process.platform === "win32") {
++          return turbowalk(
++            baseDir,
++            (entries) => {
++              allEntries = allEntries.concat(entries);
++            },
++            { recurse: false, skipHidden: false, skipLinks: false },
++          );
++        }
++        // turbowalk's non-Windows fallback ignores recurse: false and walks the entire
++        // subtree on every call, turning postLinkPurge into an O(2^depth) traversal.
++        return readdir(baseDir, { withFileTypes: true }).then((entries) => {
++          allEntries = entries.map((entry) => ({
++            filePath: path.join(baseDir, entry.name),
++            isDirectory: entry.isDirectory(),
++          }));
++        });
+       })
+       .then(() => {
+         doRemove = doRemove || taggedForRemoval(allEntries);
