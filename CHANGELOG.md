@@ -10,6 +10,12 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Vortex now says when it doesn't know a Windows game's Wine prefix, or only
+  falls back to Wine's default one, and takes you to Game settings, Wine, to
+  choose it. Until then, mods for AppData or Documents can't be installed
+  correctly, and some game extensions, such as the one for Clair Obscur:
+  Expedition 33, only said the game, staging folder and AppData were on
+  different drives. (#42)
 - Purging hardlink deployments no longer hangs for minutes on games with deeply
   nested folders, such as Cyberpunk 2077. Deploying after removing mods was
   slowed down the same way. (#44)
