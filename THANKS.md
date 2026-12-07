@@ -25,5 +25,7 @@ and try the fixes. In order of appearance:
 - **Yagz** fixed hardlink deployment into the Proton prefix, Baldur's Gate 3
   mods with a wrapper folder and the hash worker missing from rebuilt packages
   (#37, #38, #39)
+- **ruZeph** tracked down and fixed purge hanging for minutes on Cyberpunk 2077
+  (#44, #45)
 
 Found something? [Open an issue](https://github.com/Arkazzae/VortexLinux/issues/new).

@@ -10,9 +10,9 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
-- Hardlink purge and deployment cleanup no longer hang for minutes on deep game
-  trees by listing direct directory entries instead of relying on `turbowalk`'s
-  non-Windows fallback when `recurse` is `false`. (#44)
+- Purging hardlink deployments no longer hangs for minutes on games with deeply
+  nested folders, such as Cyberpunk 2077. Deploying after removing mods was
+  slowed down the same way. (#44)
 
 ## 2.11.0-2 - 2026-11-27
 

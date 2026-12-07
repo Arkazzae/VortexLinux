@@ -145,7 +145,6 @@ _patches=(
   '0042-linux-wine-prefix-setting.patch'
   '0043-linux-steam-prefix-any-library.patch'
   '0044-linux-gamebryo-save-directories.patch'
-  '0045-linux-nonrecursive-post-link-purge.patch'
 )
 
 source=(
@@ -179,7 +178,6 @@ sha512sums=(
   '0b7f8b98060031904c017e3a41eb187a16d40eeb829b95c4f8cb03681761fc4ab53dd219115b9b447f4dce1a05a214764461e7d3703392a9f32f9511ce8c86c8'
   # All following local files are versioned together with this PKGBUILD, so
   # hashing them only duplicates Git integrity.
-  'SKIP'
   'SKIP'
   'SKIP'
   'SKIP'
