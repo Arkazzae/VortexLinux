@@ -10,6 +10,12 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Purging hardlink deployments no longer hangs for minutes on games with deeply
+  nested folders, such as Cyberpunk 2077. Deploying after removing mods was
+  slowed down the same way. (#44)
+- The global save list of Skyrim and other Gamebryo games no longer mixes in the
+  saves of profiles that keep their own saves.
+
 ## 2.11.0-2 - 2026-11-27
 
 - Hardlink and move deployment no longer refuse games that put their mods in
