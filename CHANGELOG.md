@@ -10,6 +10,8 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+## 2.11.0-3 - 2026-12-07
+
 - Vortex now says when it doesn't know a Windows game's Wine prefix, or only
   falls back to Wine's default one, and takes you to Game settings, Wine, to
   choose it. Until then, mods for AppData or Documents can't be installed
