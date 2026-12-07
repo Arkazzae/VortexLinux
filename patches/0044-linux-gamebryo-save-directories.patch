@@ -79,7 +79,7 @@ index 307256a..1feeecc 100644
 +  return process.platform === "linux" ? realpath(savesPath) : savesPath;
 +}
 diff --git a/extensions/gamebryo-savegame-management/src/util/refreshSavegames.ts b/extensions/gamebryo-savegame-management/src/util/refreshSavegames.ts
-index 703a42a..4a9044c 100644
+index 703a42a..5f4599b 100644
 --- a/extensions/gamebryo-savegame-management/src/util/refreshSavegames.ts
 +++ b/extensions/gamebryo-savegame-management/src/util/refreshSavegames.ts
 @@ -6,6 +6,7 @@ import turbowalk, { IEntry } from "turbowalk";
@@ -90,7 +90,7 @@ index 703a42a..4a9044c 100644
  
  // TODO essentially disables cache clearing since we can as many screenshots as the max of
  // savegames we will display.
-@@ -58,13 +59,16 @@ export function refreshSavegames(
+@@ -58,13 +59,24 @@ export function refreshSavegames(
    let truncated = false;
    let saves: IEntry[] = [];
  
@@ -106,7 +106,15 @@ index 703a42a..4a9044c 100644
 +      turbowalk(
 +        directory,
 +        (entries) => {
-+          saves = saves.concat(entries.filter((file) => isSavegame(file)));
++          saves = saves.concat(
++            entries.filter(
++              (file) =>
++                isSavegame(file) &&
++                // turbowalk's non-Windows fallback ignores recurse: false, which would
++                // pull the per-profile save folders into the global list.
++                (process.platform !== "linux" || path.dirname(file.filePath) === directory),
++            ),
++          );
 +        },
 +        { recurse: false },
 +      ),
@@ -116,10 +124,10 @@ index 703a42a..4a9044c 100644
      )
 diff --git a/extensions/gamebryo-savegame-management/test/saveDirectory.linux.test.ts b/extensions/gamebryo-savegame-management/test/saveDirectory.linux.test.ts
 new file mode 100644
-index 0000000..dcd7a15
+index 0000000..6ad7921
 --- /dev/null
 +++ b/extensions/gamebryo-savegame-management/test/saveDirectory.linux.test.ts
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,156 @@
 +import * as fs from "node:fs";
 +import * as os from "node:os";
 +import * as path from "node:path";
@@ -242,6 +250,10 @@ index 0000000..dcd7a15
 +    fs.copyFileSync(fixture, path.join(saves, profile.id, "local.ess"));
 +    expect(await onLoadSaves(profile.id)).toMatchObject([
 +      { filePath: path.join(saves, profile.id, "local.ess") },
++    ]);
++    // Profile saves live in subfolders of the global folder and stay out of its list.
++    expect((await onLoadSaves("__global")).map((save) => save.filePath)).toEqual([
++      path.join(saves, "global.ess"),
 +    ]);
 +  });
 +

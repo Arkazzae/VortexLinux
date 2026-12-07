@@ -2,7 +2,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.
 new file mode 100644
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,241 @@
 +import * as nodeFs from "node:fs";
 +import * as path from "node:path";
 +
@@ -202,6 +202,34 @@ new file mode 100644
 +);
 +
 +test.runIf(process.platform === "linux")(
++  "postLinkPurge traverses each directory once instead of exponentially on deep trees",
++  async ({ makeDeployment }) => {
++    const deepDir = Array.from({ length: 14 }, (_, idx) => `d${idx + 1}`).join("/");
++    const h = makeDeployment({
++      files: {
++        [`${deepDir}/mod.txt`]: "modded",
++        "kept/nested/keep.txt": "keep",
++      },
++    });
++    await h.deploy();
++    // Leave an untracked file in kept/nested so kept/ and kept/nested/ stay after purge.
++    nodeFs.writeFileSync(h.inGame("kept/nested/user.txt"), "user");
++
++    const postLinkPurgeSpy = vi.spyOn(
++      h.method as unknown as { postLinkPurge: (...args: unknown[]) => unknown },
++      "postLinkPurge",
++    );
++
++    await h.method.purge(h.stagingDir, h.gameDir, "skyrimse");
++
++    // 1 root + 14 mod dirs + 2 kept dirs = 17 directories total (would be >16k with recursive turbowalk).
++    expect(postLinkPurgeSpy).toHaveBeenCalledTimes(17);
++    expect(nodeFs.existsSync(h.inGame("d1"))).toBe(false);
++    expect(nodeFs.readFileSync(h.inGame("kept/nested/user.txt"), "utf8")).toBe("user");
++  },
++);
++
++test.runIf(process.platform === "linux")(
 +  "keeps an earlier backup whose name differs in case",
 +  async ({ makeDeployment }) => {
 +    const h = makeDeployment({ files: { "D3D9.dll": "mod" } });
@@ -219,6 +247,12 @@ new file mode 100644
 diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
 --- a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
+@@ -1,4 +1,4 @@
+-import { lstat } from "node:fs/promises";
++import { lstat, readdir } from "node:fs/promises";
+ import * as path from "path";
+ 
+ import {
 @@ -14,6 +14,7 @@ import type { IState } from "../../types/IState";
  import { getGame, UserCanceled } from "../../util/api";
  import * as fs from "../../util/fs";
@@ -284,7 +318,19 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
    }
  
    public postPurge(): PromiseLike<void> {
-@@ -877,15 +891,18 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -867,25 +881,41 @@ abstract class LinkingActivator implements IDeploymentMethod {
+     let empty = true;
+     let queue = Promise.resolve();
+ 
+-    let allEntries: IEntry[] = [];
++    let allEntries: Array<Pick<IEntry, "filePath" | "isDirectory">> = [];
+ 
+     const taggedForRemoval =
+       directoryCleaning === "all"
+         ? () => true
+-        : (entries: IEntry[]) =>
++        : (entries: Array<Pick<IEntry, "filePath" | "isDirectory">>) =>
+             entries.find(
                (entry) => !entry.isDirectory && LinkingActivator.isTagName(entry.filePath),
              ) !== undefined;
  
@@ -301,13 +347,26 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
 +      .then(() => {
 +        // finalize also calls this directly with the game's logical mod path.
 +        baseDir = resolveCaseInsensitiveSync(baseDir);
-+        return turbowalk(
-+          baseDir,
-+          (entries) => {
-+            allEntries = allEntries.concat(entries);
-+          },
-+          { recurse: false, skipHidden: false, skipLinks: false },
-+        );
++        if (process.platform === "win32") {
++          return turbowalk(
++            baseDir,
++            (entries) => {
++              allEntries = allEntries.concat(entries);
++            },
++            { recurse: false, skipHidden: false, skipLinks: false },
++          );
++        }
++        // turbowalk's non-Windows fallback ignores recurse: false and walks the entire
++        // subtree on every call, turning postLinkPurge into an O(2^depth) traversal.
++        // Like that fallback, treat a missing directory as empty.
++        return readdir(baseDir, { withFileTypes: true })
++          .catch((err: unknown) => (getErrorCode(err) === "ENOENT" ? [] : Promise.reject(err)))
++          .then((entries) => {
++            allEntries = entries.map((entry) => ({
++              filePath: path.join(baseDir, entry.name),
++              isDirectory: entry.isDirectory(),
++            }));
++          });
 +      })
        .then(() => {
          doRemove = doRemove || taggedForRemoval(allEntries);

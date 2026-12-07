@@ -1,7 +1,7 @@
 diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
 --- a/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
-@@ -211,3 +211,65 @@ test.runIf(process.platform === "linux")(
+@@ -239,3 +239,65 @@ test.runIf(process.platform === "linux")(
      expect(nodeFs.readFileSync(h.inGame("D3D9.dll"), "utf8")).toBe("game");
    },
  );
