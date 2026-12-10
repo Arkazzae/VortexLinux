@@ -101,7 +101,10 @@ install_metainfo "$app_directory/usr/share/metainfo/$METAINFO_NAME"
 
 curl --fail --location --silent --show-error \
   "$APPIMAGETOOL_URL" --output "$tool_path"
-printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$tool_path" | sha256sum --check --status
+if ! printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$tool_path" | sha256sum --check --status; then
+  printf 'Checksum mismatch for %s\n' "$APPIMAGETOOL_URL" >&2
+  exit 1
+fi
 chmod 755 "$tool_path"
 
 install -dm755 "$OUTPUT_DIRECTORY"

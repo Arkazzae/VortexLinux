@@ -51,8 +51,11 @@ install_dotnet_runtime() {
 
   curl --fail --location --silent --show-error \
     "$DOTNET_RUNTIME_URL" --output "$archive"
-  printf '%s  %s\n' "$DOTNET_RUNTIME_SHA512" "$archive" \
-    | sha512sum --check --status
+  if ! printf '%s  %s\n' "$DOTNET_RUNTIME_SHA512" "$archive" \
+    | sha512sum --check --status; then
+    printf 'Checksum mismatch for %s\n' "$DOTNET_RUNTIME_URL" >&2
+    return 1
+  fi
   install -dm755 "$directory"
   bsdtar -xf "$archive" -C "$directory"
 
