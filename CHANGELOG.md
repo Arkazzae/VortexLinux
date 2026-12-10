@@ -19,6 +19,10 @@ publishes a new Vortex version, taking any pending notes with it.
 - Windows tools of a Steam game that runs on Proton 6.3, 5.13 or an older
   version now start. Vortex couldn't match the names Steam gives those versions
   and said the selected Proton version was not installed.
+- Windows tools that Vortex starts for a game through Proton, Wine, Heroic,
+  Lutris or Bottles no longer inherit the location of Vortex's own Linux .NET
+  runtime. With it, a Windows .NET program looks for its runtime there and
+  can't find it.
 
 ## 2.11.0-3 - 2026-12-07
 
