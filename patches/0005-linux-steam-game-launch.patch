@@ -119,10 +119,10 @@ index 61766c8..2fe290f 100644
        // Warning: basename collisions (e.g., multiple "launcher.exe") cause false positives.
 diff --git a/src/renderer/src/util/StarterInfo.linux.test.ts b/src/renderer/src/util/StarterInfo.linux.test.ts
 new file mode 100644
-index 0000000..7069782
+index 0000000..681ea68
 --- /dev/null
 +++ b/src/renderer/src/util/StarterInfo.linux.test.ts
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
 +import { describe, expect, it } from "vitest";
 +
 +import { findSteamEntryForStarter, type IStarterInfo } from "./StarterInfo";
@@ -132,6 +132,7 @@ index 0000000..7069782
 +  appid: "1716740",
 +  gamePath: "/games/SteamLibrary/steamapps/common/Starfield",
 +  gameStoreId: "steam",
++  manifestPath: "/games/SteamLibrary/steamapps/appmanifest_1716740.acf",
 +  name: "Starfield",
 +};
 +

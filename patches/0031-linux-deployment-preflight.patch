@@ -721,10 +721,10 @@ index fc0967b..5219ba1 100644
              title: "Deployment interrupted",
 diff --git a/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.test.ts b/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.test.ts
 new file mode 100644
-index 0000000..858b5ad
+index 0000000..1eb1134
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.test.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,106 @@
 +import { afterEach, describe, expect, it, vi } from "vitest";
 +
 +import type { IExtensionApi } from "../../../types/IExtensionContext";
@@ -815,7 +815,13 @@ index 0000000..858b5ad
 +  });
 +
 +  it("checks only mods enabled in the requested profile", () => {
-+    const profile = { gameId: game.id, modState: { [config.id]: { enabled: false } } } as IProfile;
++    const profile: IProfile = {
++      id: "profile",
++      gameId: game.id,
++      name: "Profile",
++      lastActivated: 0,
++      modState: { [config.id]: { enabled: false, enabledTime: 0 } },
++    };
 +    expect(() =>
 +      validateProfileDeploymentTargets(api, game, profile, { [config.id]: config }, {}),
 +    ).not.toThrow();

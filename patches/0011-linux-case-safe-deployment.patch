@@ -439,3 +439,15 @@ index 107376d..11ada8a 100644
      }
      return current;
    } catch {
+diff --git a/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts b/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts
+index b2e108d..e7f94fc 100644
+--- a/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts
++++ b/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts
+@@ -149,6 +149,7 @@ async function deployEachType(game: IDeployedGameHarness): Promise<TypeDeploymen
+       sortedMods.filter((mod) => (mod.type ?? "") === typeId),
+       method,
+       [],
++      await getNormalizeFunc(target),
+       typeId,
+       new BlacklistSet([], harnessGame, await getNormalizeFunc(target)),
+       genSubDirFunc(harnessGame, getModType(typeId)),
