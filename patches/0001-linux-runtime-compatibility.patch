@@ -62,19 +62,6 @@ index 41318379e..eff9d3fb9 100644
      "duckdb-extensions"
    ],
    "buildDependenciesFromSource": false,
-diff --git a/src/main/package.json b/src/main/package.json
-index f2d2269c5..cc855bc2a 100644
---- a/src/main/package.json
-+++ b/src/main/package.json
-@@ -3,7 +3,7 @@
-   "name": "@vortex/main",
-   "author": "Black Tree Gaming Ltd.",
-   "license": "GPL-3.0-only",
--  "version": "1.0.0",
-+  "version": "2.6.2",
-   "private": true,
-   "type": "commonjs",
-   "main": "build/main.cjs",
 diff --git a/src/renderer/src/util/linuxCompatibility.test.ts b/src/renderer/src/util/linuxCompatibility.test.ts
 new file mode 100644
 index 000000000..c2637d3ec
