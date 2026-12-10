@@ -546,60 +546,39 @@ jobs:
         env:
           RELEASE_TAG: v${{ needs.build-package.outputs.package_revision }}
         run: |
+          # GitHub shows every line break of a release body, so each paragraph, list
+          # item and table row below stays on one line.
+          download="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
           cat > release-notes.md <<EOF
+          ## What's new
+
           $(cat release-source/release-notes-body.md)
 
-          ## Build
+          ## Install
+
+          | Distribution | Download | Install with |
+          |---|---|---|
+          | Arch | [\`.pkg.tar.zst\`](${download}/${PACKAGE_ARCHIVE}) | \`sudo pacman -U ./${PACKAGE_ARCHIVE}\` |
+          | Debian 13+, Ubuntu 24.04+ | [\`.deb\`](${download}/${DEB_ARCHIVE}) | \`sudo apt install ./${DEB_ARCHIVE}\` |
+          | Fedora 43+ | [\`.rpm\`](${download}/${RPM_ARCHIVE}) | \`sudo dnf install ./${RPM_ARCHIVE}\` |
+          | openSUSE Leap 16, Tumbleweed | [\`.rpm\`](${download}/${RPM_ARCHIVE}) | \`sudo zypper install --allow-unsigned-rpm ./${RPM_ARCHIVE}\` |
+          | Anything else | [\`.AppImage\`](${download}/${APPIMAGE_ARCHIVE}) | \`chmod +x ${APPIMAGE_ARCHIVE}\`, then run it |
+
+          - Every file has a \`.sha256\` next to it, and \`sha256sum --check <file>.sha256\` verifies the download.
+          - The RPM isn't signed, which is why zypper needs \`--allow-unsigned-rpm\`.
+          - The AppImage needs Wine from your package manager. Gear Lever, AppImageLauncher and \`appimageupdatetool\` can update it in place.
+
+          <details>
+          <summary>Build details</summary>
 
           Built after the compatibility suite passed.
 
-          - Version: \`${PACKAGE_VERSION}\`
-          - Package revision: \`${PACKAGE_REVISION}\`
-          - Upstream commit: \`${UPSTREAM_COMMIT}\`
-          - Packaging source: https://github.com/${GITHUB_REPOSITORY}/tree/${SOURCE_COMMIT}
-          - Workflow run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - Vortex \`${PACKAGE_VERSION}\`, package revision \`${PACKAGE_REVISION}\`
+          - Upstream commit \`${UPSTREAM_COMMIT}\`
+          - Packaging source: [\`${SOURCE_COMMIT:0:7}\`](https://github.com/${GITHUB_REPOSITORY}/tree/${SOURCE_COMMIT})
+          - Workflow run: [${GITHUB_RUN_ID}](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
 
-          ## Arch Linux
-
-          \`\`\`sh
-          sha256sum --check ${CHECKSUM_FILE}
-          sudo pacman -U ./${PACKAGE_ARCHIVE}
-          \`\`\`
-
-          ## Debian and Ubuntu
-
-          For Ubuntu 24.04 or newer and Debian 13 or newer:
-
-          \`\`\`sh
-          sha256sum --check ${DEB_CHECKSUM}
-          sudo apt install ./${DEB_ARCHIVE}
-          \`\`\`
-
-          ## Fedora and openSUSE
-
-          For Fedora 43 or newer, openSUSE Leap 16 and Tumbleweed:
-
-          \`\`\`sh
-          sha256sum --check ${RPM_CHECKSUM}
-          sudo dnf install ./${RPM_ARCHIVE}
-          \`\`\`
-
-          The package is not signed, so on openSUSE install it with
-          \`sudo zypper install --allow-unsigned-rpm ./${RPM_ARCHIVE}\`.
-
-          ## Other x86_64 Linux distributions
-
-          Install Wine with your distribution's package manager, then:
-
-          \`\`\`sh
-          sha256sum --check ${APPIMAGE_CHECKSUM}
-          chmod +x ${APPIMAGE_ARCHIVE}
-          ./${APPIMAGE_ARCHIVE}
-          \`\`\`
-
-          The AppImage embeds update information, so Gear Lever, AppImageLauncher
-          and \`appimageupdatetool\` can update it in place from this repository's
-          latest release using \`${APPIMAGE_ZSYNC}\`.
+          </details>
           EOF
 
           # Release tags include pkgrel and are immutable. Reusing a package
