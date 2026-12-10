@@ -55,7 +55,9 @@ class BuildVersionTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory(prefix="vortex-version-test-")
         self.addCleanup(self.temporary_directory.cleanup)
-        self.directory = Path(self.temporary_directory.name)
+        # Resolved, because build-version.py reports resolved paths and the
+        # temporary directory sits behind a symlink on macOS.
+        self.directory = Path(self.temporary_directory.name).resolve()
         self.repository = self.directory / "repository"
         self.repository.mkdir()
         self.environment = os.environ.copy()
