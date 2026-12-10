@@ -1,9 +1,9 @@
 diff --git a/src/renderer/src/extensions/gamemode_management/util/getGameVersion.linux.test.ts b/src/renderer/src/extensions/gamemode_management/util/getGameVersion.linux.test.ts
 new file mode 100644
-index 0000000..e31cf64
+index 0000000..334f608
 --- /dev/null
 +++ b/src/renderer/src/extensions/gamemode_management/util/getGameVersion.linux.test.ts
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,112 @@
 +import * as fs from "node:fs";
 +import * as os from "node:os";
 +import * as path from "node:path";
@@ -12,7 +12,7 @@ index 0000000..e31cf64
 +
 +import type { IGame } from "../../../types/IGame";
 +import type { IDiscoveryResult } from "../types/IDiscoveryResult";
-+import { getDotNetGameVersion, resolveGameVersion } from "./getGameVersion";
++import { getDotNetGameVersion, readGameVersions, resolveGameVersion } from "./getGameVersion";
 +
 +describe.runIf(process.platform === "linux")("native .NET game version detection", () => {
 +  let gamePath: string;
@@ -48,6 +48,11 @@ index 0000000..e31cf64
 +      getDotNetGameVersion(gamePath, path.join(gamePath, "Stardew Valley")),
 +    ).resolves.toBe("1.6.15.24356");
 +    await expect(resolveGameVersion(game, discovery)).resolves.toBe("1.6.15.24356");
++    // the executable source read on its own, as telemetry does, gets the manifest version too
++    await expect(readGameVersions(game, discovery)).resolves.toEqual({
++      exe: { version: "1.6.15.24356" },
++      extension: null,
++    });
 +  });
 +
 +  it("normalizes spaces, dots, underscores, and hyphens in application names", async () => {
@@ -92,6 +97,10 @@ index 0000000..e31cf64
 +      getDotNetGameVersion(gamePath, path.join(gamePath, "Stardew Valley")),
 +    ).resolves.toBeUndefined();
 +    await expect(resolveGameVersion(game, discovery)).resolves.toBe("0.0.0");
++    await expect(readGameVersions(game, discovery)).resolves.toEqual({
++      exe: { failure: "exe-unreadable" },
++      extension: null,
++    });
 +  });
 +
 +  it("does not read manifests when the executable itself is missing", async () => {
@@ -101,10 +110,14 @@ index 0000000..e31cf64
 +    discovery.executable = "missing";
 +
 +    await expect(resolveGameVersion(game, discovery)).resolves.toBe("0.0.0");
++    await expect(readGameVersions(game, discovery)).resolves.toEqual({
++      exe: { failure: "exe-not-found" },
++      extension: null,
++    });
 +  });
 +});
 diff --git a/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts b/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts
-index d797474..cb0965c 100644
+index b68a236..c262321 100644
 --- a/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts
 +++ b/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts
 @@ -1,4 +1,5 @@
@@ -217,29 +230,35 @@ index d797474..cb0965c 100644
  export type GameVersionResolver = (game: IGame, discovery: IDiscoveryResult) => Promise<string>;
  
  /** The version the game extension reports through getGameVersion; null when the
-@@ -41,16 +138,23 @@ async function fromExtension(game: IGame, discovery: IDiscoveryResult): Promise<
-   return null;
- }
+@@ -44,6 +141,8 @@ async function fromExtension(game: IGame, discovery: IDiscoveryResult): Promise<
+ /** The discovered executable's version, or why it can't be read. */
+ export type ExeVersion = { version: string } | { failure: "exe-not-found" | "exe-unreadable" };
  
--/** The version attribute of the discovered executable; null when it can't be read. */
-+/** The version attribute of the discovered executable; null when it can't be read.
-+    Native Linux .NET launchers have no version resource, so their deps manifest is
++/** Native Linux .NET launchers have no version resource, so their deps manifest is
 +    read instead. */
- async function fromExecutable(game: IGame, discovery: IDiscoveryResult): Promise<string | null> {
+ async function readExecutable(game: IGame, discovery: IDiscoveryResult): Promise<ExeVersion> {
    const exePath = resolvePlatformPath(discovery.path, discovery.executable || game.executable());
  
-   try {
-     await stat(exePath);
--    return exeVersion(exePath);
+@@ -52,11 +151,18 @@ async function readExecutable(game: IGame, discovery: IDiscoveryResult): Promise
    } catch {
-     return null;
+     return { failure: "exe-not-found" };
    }
+-  try {
+-    return { version: exeVersion(exePath) };
+-  } catch {
+-    return { failure: "exe-unreadable" };
 +
 +  const version = executableVersion(exePath);
-+  if (version !== null || process.platform !== "linux") {
-+    return version;
++  if (version !== null) {
++    return { version };
 +  }
-+  return (await getDotNetGameVersion(discovery.path, exePath)) ?? null;
++  if (process.platform === "linux") {
++    const dotNetVersion = await getDotNetGameVersion(discovery.path, exePath);
++    if (dotNetVersion !== undefined) {
++      return { version: dotNetVersion };
++    }
+   }
++  return { failure: "exe-unreadable" };
  }
  
- function assertDiscovered(game: IGame, discovery: IDiscoveryResult): void {
+ /** The version attribute of the discovered executable; null when it can't be read. */

@@ -9,7 +9,7 @@
 
 This repo does the other thing: it patches Vortex to actually understand Linux, and builds it as a native app.
 
-**[Install](#install)** · [Before your first game](#before-you-add-your-first-game) · [Build it yourself](#building-from-source) · [Report a bug](#something-broken)
+**[Install](#install)** · [Before your first game](#before-you-add-your-first-game) · [Patches](docs/patches.md) · [Build it yourself](#building-from-source) · [Report a bug](#something-broken)
 
 ## What works
 
@@ -28,7 +28,7 @@ Vortex itself runs as a normal Linux app: the interface, downloads, FOMOD instal
 
 ## Upstream is catching up 🎉
 
-Vortex itself keeps getting better at Linux. Since 2.9 it builds LOOT for Linux on its own, and 2.10 fixed staging folders on mounted drives, installers that use backslashes and the greyed-out `nxm://` setting. Every fix that lands upstream is one less patch to carry here. The goal is for this repo to shrink.
+Vortex itself keeps getting better at Linux. Since 2.9 it builds LOOT for Linux on its own, and 2.10 fixed staging folders on mounted drives, installers that use backslashes and the greyed-out `nxm://` setting. Every fix that lands upstream is one less patch to carry here. The goal is for this repo to shrink. The current patch set is listed in [docs/patches.md](docs/patches.md).
 
 ## Install
 

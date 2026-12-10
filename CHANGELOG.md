@@ -10,6 +10,20 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Update to Vortex 2.12.0.
+- Keep version detection for native .NET games, the staging folder default and
+  deployment manifests kept in a Wine prefix working with the new upstream code.
+- Settings no longer fail to open for a game its launcher has in more than one
+  Wine prefix, such as a game added to two bottles in Bottles. The Wine page,
+  where you choose the prefix, stays available.
+- Windows tools of a Steam game that runs on Proton 6.3, 5.13 or an older
+  version now start. Vortex couldn't match the names Steam gives those versions
+  and said the selected Proton version was not installed.
+- Windows tools that Vortex starts for a game through Proton, Wine, Heroic,
+  Lutris or Bottles no longer inherit the location of Vortex's own Linux .NET
+  runtime. With it, a Windows .NET program looks for its runtime there and
+  can't find it.
+
 ## 2.11.0-3 - 2026-12-07
 
 - Vortex now says when it doesn't know a Windows game's Wine prefix, or only

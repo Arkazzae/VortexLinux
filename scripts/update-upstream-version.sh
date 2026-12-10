@@ -84,7 +84,8 @@ replace_once() {
   local expected_count="$4"
   local actual_count
 
-  actual_count="$(grep -Ec "$pattern" "$path")"
+  # grep exits 1 when nothing matches, which would end the script before the message below.
+  actual_count="$(grep -Ec "$pattern" "$path" || true)"
   if [[ "$actual_count" -ne "$expected_count" ]]; then
     printf 'Expected %d match(es) for %s in %s, found %d\n' \
       "$expected_count" "$pattern" "$path" "$actual_count" >&2

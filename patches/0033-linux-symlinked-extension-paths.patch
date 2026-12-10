@@ -1,8 +1,8 @@
 diff --git a/src/renderer/src/renderer.tsx b/src/renderer/src/renderer.tsx
-index d34c188..f802f85 100644
+index 2a05203..a42fc76 100644
 --- a/src/renderer/src/renderer.tsx
 +++ b/src/renderer/src/renderer.tsx
-@@ -162,6 +162,7 @@ import type { IState } from "./types/IState";
+@@ -170,6 +170,7 @@ import type { IState } from "./types/IState";
  import { relaunch } from "./util/commandLine";
  import { ProcessCanceled, UserCanceled } from "./util/CustomErrors";
  import { recordErrorSpan, setOutdated, terminate, toError } from "./util/errorHandling";
@@ -10,7 +10,7 @@ index d34c188..f802f85 100644
  import {} from "./util/extensionRequire";
  import { setTFunction } from "./util/fs";
  import GlobalNotifications from "./util/GlobalNotifications";
-@@ -385,12 +386,8 @@ function errorHandler(evt: any) {
+@@ -394,12 +395,8 @@ function errorHandler(evt: any) {
    const dynPaths = ExtensionManager.getExtensionPaths().filter((extPath) => !extPath.bundled);
  
    if (dynPaths.length > 0) {
@@ -164,20 +164,29 @@ index 0000000..d761cdd
 +  const re = new RegExp(`at ${extPath}(Vortex Extension Update - )?([^/\\\\]*)`);
 +  return stack.match(re)?.[2] ?? "unknown";
 +}
-diff --git a/src/renderer/src/util/extensionRequire.test.ts b/src/renderer/src/util/extensionRequire.test.ts
-index 0d29edb..1cfec04 100644
---- a/src/renderer/src/util/extensionRequire.test.ts
-+++ b/src/renderer/src/util/extensionRequire.test.ts
-@@ -12,6 +12,8 @@ vi.mock("../extensions/extension_manager/queries", () => ({ findInstalled: vi.fn
- vi.mock("./deprecatedApiUsage", () => ({ deprecatedApiGet: vi.fn() }));
+diff --git a/src/renderer/src/util/extensionRequire.linux.test.ts b/src/renderer/src/util/extensionRequire.linux.test.ts
+index 0d29edb..d430785 100644
+--- a/src/renderer/src/util/extensionRequire.linux.test.ts
++++ b/src/renderer/src/util/extensionRequire.linux.test.ts
+@@ -9,10 +9,16 @@ vi.mock("../api", () => ({}));
+ vi.mock("../controls/ReactSelectWrap", () => ({}));
+ vi.mock("../ExtensionManager", () => ({ default: { getExtensionPaths: () => modules.paths } }));
+ vi.mock("../extensions/extension_manager/queries", () => ({ findInstalled: vi.fn() }));
+-vi.mock("./deprecatedApiUsage", () => ({ deprecatedApiGet: vi.fn() }));
++vi.mock("./deprecatedApiUsage", () => ({
++  deprecatedApiGet: vi.fn(),
++  makeCallerReporter: vi.fn(() => () => undefined),
++}));
  vi.mock("./webpack-hacks", () => ({ webpackRequireHack: modules.load }));
  
 +import * as api from "../api";
 +import type { IRegisteredExtension } from "../types/extensions";
  import { setCompatibilityGameProvider } from "./compatibilityPaths";
++import { makeCallerReporter } from "./deprecatedApiUsage";
  import { extensionRequire } from "./extensionRequire";
  
-@@ -60,4 +62,57 @@ describe.runIf(process.platform === "linux")("extension-only filesystem require"
+ describe.runIf(process.platform === "linux")("extension-only filesystem require", () => {
+@@ -60,4 +66,79 @@ describe.runIf(process.platform === "linux")("extension-only filesystem require"
        fs.rmSync(root, { recursive: true, force: true });
      }
    });
@@ -234,20 +243,42 @@ index 0d29edb..1cfec04 100644
 +      fs.rmSync(root, { recursive: true, force: true });
 +    }
 +  });
++
++  it("reports react-markdown use for an extension reached through a symlinked root", () => {
++    const { root, linked, real } = symlinkedExtensionRoot();
++    try {
++      modules.paths = [{ path: linked }];
++      const extension = {
++        name: "markdown-example",
++        namespace: "markdown-example",
++        path: path.join(linked, "game-example"),
++      } as IRegisteredExtension;
++      const load = extensionRequire(
++        vi.fn(),
++        () => [extension],
++        () => ({}),
++      );
++      const extModule = { filename: path.join(real, "game-example", "index.js") };
++      expect(load.call(extModule, "react-markdown")).toBeTypeOf("function");
++      expect(makeCallerReporter).toHaveBeenCalledWith(extension, undefined);
++    } finally {
++      fs.rmSync(root, { recursive: true, force: true });
++    }
++  });
  });
 diff --git a/src/renderer/src/util/extensionRequire.ts b/src/renderer/src/util/extensionRequire.ts
-index 1b4d136..ad24e6a 100644
+index af44c34..402d97b 100644
 --- a/src/renderer/src/util/extensionRequire.ts
 +++ b/src/renderer/src/util/extensionRequire.ts
 @@ -11,6 +11,7 @@ import type { IRegisteredExtension } from "../types/extensions";
  import type { IExtensionState } from "../types/IState";
- import { deprecatedApiGet } from "./deprecatedApiUsage";
+ import { deprecatedApiGet, makeCallerReporter } from "./deprecatedApiUsage";
  import { wrapExtensionFs } from "./extensionFs";
 +import { isInsideExtensionRoot } from "./extensionPaths";
  import type { LogLevel } from "./log";
+ import { makeExtensionReactMarkdown } from "./react_markdown/ReactMarkdown";
  import { webpackRequireHack } from "./webpack-hacks";
- 
-@@ -114,7 +115,7 @@ export function extensionRequire(
+@@ -118,7 +119,7 @@ export function extensionRequire(
    const extensionPaths = ExtensionManager.getExtensionPaths();
    return function (id) {
      if (id === "vortex-api" || id === "@nexusmods/vortex-api") {
@@ -256,16 +287,25 @@ index 1b4d136..ad24e6a 100644
        if (ext !== undefined) {
          if (handlerMapAPI[ext.name] === undefined) {
            const state = findInstalled(getInstalled(), { path: ext.path })?.extension;
-@@ -129,7 +130,7 @@ export function extensionRequire(
+@@ -133,7 +134,7 @@ export function extensionRequire(
      } else if (id === "react-select") {
        return reactSelect;
+     } else if (id === "react-markdown") {
+-      const ext = getExtensions().find((iter) => this.filename.startsWith(iter.path));
++      const ext = getExtensions().find((iter) => isInsideExtensionRoot(this.filename, iter.path));
+       const key = ext?.name ?? "";
+       if (handlerMapReactMarkdown[key] === undefined) {
+         const report =
+@@ -144,7 +145,7 @@ export function extensionRequire(
+       }
+       return handlerMapReactMarkdown[key];
      } else if (id === "redux-act") {
 -      const ext = getExtensions().find((iter) => this.filename.startsWith(iter.path));
 +      const ext = getExtensions().find((iter) => isInsideExtensionRoot(this.filename, iter.path));
        if (ext !== undefined) {
          if (handlerMapReactAct[ext.name] === undefined) {
            handlerMapReactAct[ext.name] = new Proxy(reduxAct, new ExtProxyHandlerReduxAct(ext));
-@@ -137,7 +138,9 @@ export function extensionRequire(
+@@ -152,7 +153,9 @@ export function extensionRequire(
          return handlerMapReactAct[ext.name];
        }
      }

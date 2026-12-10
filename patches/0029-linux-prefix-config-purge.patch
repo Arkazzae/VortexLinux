@@ -1,5 +1,6 @@
 diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
 new file mode 100644
+index 0000000..8d3fa06
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.linux.test.ts
 @@ -0,0 +1,241 @@
@@ -245,6 +246,7 @@ new file mode 100644
 +  },
 +);
 diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
+index 8e94667..6c2bfa4 100644
 --- a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
 @@ -1,4 +1,4 @@
@@ -253,7 +255,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
  import * as path from "path";
  
  import {
-@@ -14,6 +14,7 @@ import type { IState } from "../../types/IState";
+@@ -21,6 +21,7 @@ import type { IState } from "../../types/IState";
  import { getGame, UserCanceled } from "../../util/api";
  import * as fs from "../../util/fs";
  import type { Normalize } from "../../util/getNormalizeFunc";
@@ -261,7 +263,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
  import { activeGameId } from "../../util/selectors";
  import { truthy } from "../../util/util";
  import type { IDeploymentFailure } from "./actions/session";
-@@ -47,9 +48,18 @@ async function isAbsent(filePath: string): Promise<boolean> {
+@@ -54,9 +55,18 @@ async function isAbsent(filePath: string): Promise<boolean> {
    }
  }
  
@@ -281,7 +283,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
    if (await isAbsent(filePath)) {
      return;
    }
-@@ -399,7 +409,7 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -402,7 +412,7 @@ abstract class LinkingActivator implements IDeploymentMethod {
                        relPath,
                        source: sourceName,
                        target: deployPath,
@@ -290,7 +292,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
                      };
                    }
                  });
-@@ -463,9 +473,13 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -466,9 +476,13 @@ abstract class LinkingActivator implements IDeploymentMethod {
      const game = getGame(gameId);
      const directoryCleaning = game.directoryCleaning || "tag";
  
@@ -307,7 +309,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
          .statAsync(dataPath)
          .then(() => this.purgeLinks(installPath, dataPath, onProgress))
          .then(() => this.postLinkPurge(dataPath, false, true, directoryCleaning))
-@@ -475,8 +489,8 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -478,8 +492,8 @@ abstract class LinkingActivator implements IDeploymentMethod {
              return Promise.resolve(undefined);
            }
            return Promise.reject(err);
@@ -318,7 +320,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
    }
  
    public postPurge(): PromiseLike<void> {
-@@ -867,25 +881,41 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -870,25 +884,41 @@ abstract class LinkingActivator implements IDeploymentMethod {
      let empty = true;
      let queue = Promise.resolve();
  
@@ -372,9 +374,10 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
          doRemove = doRemove || taggedForRemoval(allEntries);
  
 diff --git a/src/renderer/src/extensions/mod_management/util/activationStore.ts b/src/renderer/src/extensions/mod_management/util/activationStore.ts
+index f21aa32..1d514f4 100644
 --- a/src/renderer/src/extensions/mod_management/util/activationStore.ts
 +++ b/src/renderer/src/extensions/mod_management/util/activationStore.ts
-@@ -16,6 +16,7 @@ import * as fs from "../../../util/fs";
+@@ -17,6 +17,7 @@ import * as fs from "../../../util/fs";
  import { writeFileAtomic } from "../../../util/fsAtomic";
  import getVortexPath from "../../../util/getVortexPath";
  import type { TFunction } from "../../../util/i18n";
@@ -382,7 +385,7 @@ diff --git a/src/renderer/src/extensions/mod_management/util/activationStore.ts 
  import { log } from "../../../util/log";
  import { activeGameId, discoveryByGame, installPathForGame } from "../../../util/selectors";
  import { getSafe } from "../../../util/storeHelper";
-@@ -52,6 +53,10 @@ function emptyManifest(instance: string): IDeploymentManifest {
+@@ -53,6 +54,10 @@ function emptyManifest(instance: string): IDeploymentManifest {
    };
  }
  
@@ -393,7 +396,7 @@ diff --git a/src/renderer/src/extensions/mod_management/util/activationStore.ts 
  /**
   * since the manifest is read from disc, it could have been modified by the user.
   * Check it for correctness
-@@ -75,7 +80,9 @@ function repairManifest(input: IDeploymentManifest): IDeploymentManifest {
+@@ -76,7 +81,9 @@ function repairManifest(input: IDeploymentManifest): IDeploymentManifest {
        file.time !== undefined &&
        file.time !== null
      ) {
@@ -404,7 +407,7 @@ diff --git a/src/renderer/src/extensions/mod_management/util/activationStore.ts 
      }
      return prev;
    }, [] as IDeployedFile[]);
-@@ -129,6 +136,8 @@ export async function filesStillDeployed(
+@@ -134,6 +141,8 @@ export async function filesStillDeployed(
    files: IDeployedFile[],
  ): Promise<IDeployedFile[]> {
    const limit = new ConcurrencyLimiter(PRESENCE_CHECK_CONCURRENCY);
@@ -413,12 +416,12 @@ diff --git a/src/renderer/src/extensions/mod_management/util/activationStore.ts 
    const present = await Promise.all(
      files.map((file) =>
        limit.do(() =>
-@@ -429,7 +438,7 @@ export async function ownDeployedFiles(
+@@ -436,7 +445,7 @@ export async function readOwnManifest(
+   const { manifestPath } = manifestPaths(deployPath, stagingPath, modType);
    let manifest: IDeploymentManifest | undefined;
    try {
-     const { manifestPath } = manifestPaths(deployPath, stagingPath, modType);
 -    manifest = readManifest(await readFile(manifestPath, "utf8"));
 +    manifest = readManifest(await readFile(resolveCaseInsensitiveSync(manifestPath), "utf8"));
-   } catch {
-     manifest = undefined;
+   } catch (err) {
+     return getErrorCode(err) === "ENOENT" ? { kind: "missing" } : { kind: "damaged" };
    }

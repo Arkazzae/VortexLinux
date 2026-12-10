@@ -3,12 +3,15 @@
 set -Eeuo pipefail
 
 readonly REPOSITORY_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly UPSTREAM_WORKTREE="${1:?Usage: scripts/run-upstream-tests.sh PATH_TO_PATCHED_VORTEX}"
+readonly REQUESTED_WORKTREE="${1:?Usage: scripts/run-upstream-tests.sh PATH_TO_PATCHED_VORTEX}"
 
-if [[ ! -f "${UPSTREAM_WORKTREE}/package.json" ]]; then
-  printf 'Not a Vortex source tree: %s\n' "$UPSTREAM_WORKTREE" >&2
+if [[ ! -f "${REQUESTED_WORKTREE}/package.json" ]]; then
+  printf 'Not a Vortex source tree: %s\n' "$REQUESTED_WORKTREE" >&2
   exit 2
 fi
+# The tests run from inside the tree, where a relative path would no longer resolve.
+UPSTREAM_WORKTREE="$(cd -- "$REQUESTED_WORKTREE" && pwd)"
+readonly UPSTREAM_WORKTREE
 
 readonly VITEST_BIN="${UPSTREAM_WORKTREE}/node_modules/.bin/vitest"
 readonly NX_BIN="${UPSTREAM_WORKTREE}/node_modules/.bin/nx"

@@ -1,15 +1,16 @@
 diff --git a/src/renderer/src/extensions/mod_management/InstallManager.ts b/src/renderer/src/extensions/mod_management/InstallManager.ts
+index 3b1f0ed..b3efebe 100644
 --- a/src/renderer/src/extensions/mod_management/InstallManager.ts
 +++ b/src/renderer/src/extensions/mod_management/InstallManager.ts
-@@ -186,6 +186,7 @@ import type { IModInstaller, ISupportedInstaller } from "./types/IModInstaller";
+@@ -188,6 +188,7 @@ import type { IModInstaller, ISupportedInstaller } from "./types/IModInstaller";
  import type { IInstallationDetails, InstallFunc } from "./types/InstallFunc";
  import type { IReplaceChoice, ReplaceChoice } from "./types/IReplaceChoice";
  import type { ISupportedResult, ITestSupportedDetails, TestSupported } from "./types/TestSupported";
 +import { splitBackslashNames } from "./util/archivePaths";
  import { calculateModSize } from "./util/calculate_mod_size/calculateModSize.util";
+ import { isUsedByOtherCollection } from "./util/collection_membership/collectionMembership";
  import { getCSharpScriptAllowListForGame } from "./util/cSharpScriptAllowList";
- import gatherDependencies, {
-@@ -255,6 +256,9 @@ class InstructionGroups {
+@@ -272,6 +273,9 @@ class InstructionGroups {
  }
  
  async function buildFileList(basePath: string): Promise<string[]> {
@@ -21,6 +22,7 @@ diff --git a/src/renderer/src/extensions/mod_management/InstallManager.ts b/src/
      const relPath = path.normalize(path.relative(basePath, iterPath));
 diff --git a/src/renderer/src/extensions/mod_management/util/archivePaths.test.ts b/src/renderer/src/extensions/mod_management/util/archivePaths.test.ts
 new file mode 100644
+index 0000000..018a115
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/util/archivePaths.test.ts
 @@ -0,0 +1,120 @@
@@ -146,6 +148,7 @@ new file mode 100644
 +}
 diff --git a/src/renderer/src/extensions/mod_management/util/archivePaths.ts b/src/renderer/src/extensions/mod_management/util/archivePaths.ts
 new file mode 100644
+index 0000000..6a2c195
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/util/archivePaths.ts
 @@ -0,0 +1,55 @@
@@ -206,6 +209,7 @@ new file mode 100644
 +}
 diff --git a/src/renderer/src/test-utils/patchedPath.ts b/src/renderer/src/test-utils/patchedPath.ts
 new file mode 100644
+index 0000000..2e28467
 --- /dev/null
 +++ b/src/renderer/src/test-utils/patchedPath.ts
 @@ -0,0 +1,21 @@
@@ -231,6 +235,7 @@ new file mode 100644
 +  }
 +}
 diff --git a/src/renderer/src/util/fs.linuxCompatibility.test.ts b/src/renderer/src/util/fs.linuxCompatibility.test.ts
+index def3591..79dd9ef 100644
 --- a/src/renderer/src/util/fs.linuxCompatibility.test.ts
 +++ b/src/renderer/src/util/fs.linuxCompatibility.test.ts
 @@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -269,6 +274,7 @@ diff --git a/src/renderer/src/util/fs.linuxCompatibility.test.ts b/src/renderer/
 +  });
 +});
 diff --git a/src/renderer/src/util/fs.ts b/src/renderer/src/util/fs.ts
+index 0d8bd33..21ee6c5 100644
 --- a/src/renderer/src/util/fs.ts
 +++ b/src/renderer/src/util/fs.ts
 @@ -933,6 +933,9 @@ function removeInt(

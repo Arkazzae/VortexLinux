@@ -1,16 +1,16 @@
 diff --git a/src/renderer/src/extensions/gamemode_management/index.ts b/src/renderer/src/extensions/gamemode_management/index.ts
-index 23d5196..9c56d72 100644
+index facd0a0..9d202db 100644
 --- a/src/renderer/src/extensions/gamemode_management/index.ts
 +++ b/src/renderer/src/extensions/gamemode_management/index.ts
-@@ -30,6 +30,7 @@ import GameStoreHelperInstance from "../../util/GameStoreHelper";
+@@ -42,6 +42,7 @@ import GameStoreHelperInstance from "../../util/GameStoreHelper";
  import { isContributed } from "../../util/isContributed";
  import local from "../../util/local";
  import { showError } from "../../util/message";
 +import { resolveNativeExecutable, resolvePlatformPath } from "../../util/nativeExecutable";
- import opn from "../../util/opn";
  import { activeGameId, activeProfile } from "../../util/selectors";
  import { getSafe } from "../../util/storeHelper";
-@@ -192,7 +193,7 @@ function refreshGameInfo(store: Redux.Store<IState>, gameId: string): PromiseBB<
+ import { batchDispatch } from "../../util/util";
+@@ -212,7 +213,7 @@ function refreshGameInfo(store: Redux.Store<IState>, gameId: string): PromiseBB<
  
  function verifyGamePath(game: IGame, gamePath: string): PromiseBB<void> {
    return PromiseBB.map(game.requiredFiles || [], (file) =>
@@ -19,7 +19,7 @@ index 23d5196..9c56d72 100644
    )
      .then(() => undefined)
      .catch((err) => {
-@@ -335,7 +336,7 @@ async function browseGameLocation(api: IExtensionApi, gameId: string): Promise<v
+@@ -355,7 +356,7 @@ async function browseGameLocation(api: IExtensionApi, gameId: string): Promise<v
        store = await manualGameStoreSelection(api, correctedGamePath);
      }
  
@@ -28,7 +28,7 @@ index 23d5196..9c56d72 100644
      if (executable === game.executable()) {
        executable = undefined;
      }
-@@ -505,7 +506,7 @@ function removeDisappearedGames(
+@@ -524,7 +525,7 @@ function removeDisappearedGames(
        return PromiseBB.resolve();
      }
      return PromiseBB.map(requiredFiles, (file) =>
@@ -38,10 +38,10 @@ index 23d5196..9c56d72 100644
        .then(() => undefined)
        .catch((err) => {
 diff --git a/src/renderer/src/extensions/gamemode_management/util/discovery.ts b/src/renderer/src/extensions/gamemode_management/util/discovery.ts
-index 898bae7..788f6a9 100644
+index 593c74b..504780c 100644
 --- a/src/renderer/src/extensions/gamemode_management/util/discovery.ts
 +++ b/src/renderer/src/extensions/gamemode_management/util/discovery.ts
-@@ -21,6 +21,7 @@ import type { Normalize } from "../../../util/getNormalizeFunc";
+@@ -22,6 +22,7 @@ import type { Normalize } from "../../../util/getNormalizeFunc";
  import getNormalizeFunc from "../../../util/getNormalizeFunc";
  import { getVolumePath } from "../../../util/getVolumePath";
  import getVortexPath from "../../../util/getVortexPath";
@@ -49,7 +49,7 @@ index 898bae7..788f6a9 100644
  import StarterInfo from "../../../util/StarterInfo";
  import { getSafe } from "../../../util/storeHelper";
  import * as storeLookup from "../../../util/storeLookup";
-@@ -72,7 +73,7 @@ export async function quickDiscoveryTools(
+@@ -73,7 +74,7 @@ export async function quickDiscoveryTools(
  
          onDiscoveredTool(gameId, {
            ...tool,
@@ -58,7 +58,7 @@ index 898bae7..788f6a9 100644
            hidden: false,
            parameters: tool.parameters || [],
            custom: false,
-@@ -221,7 +222,7 @@ async function handleDiscoveredGame(
+@@ -249,7 +250,7 @@ async function handleDiscoveredGame(
    if (!resolvedPath) return undefined;
    log("info", "found game", { name: game.name, location: resolvedPath, store });
  
@@ -67,7 +67,7 @@ index 898bae7..788f6a9 100644
    const discovery: IDiscoveryResult = {
      path: resolvedPath,
      executable: exe !== game.executable() ? exe : undefined,
-@@ -422,7 +423,7 @@ function verifyToolDir(tool: ITool, testPath: string): Bluebird<void> {
+@@ -454,7 +455,7 @@ function verifyToolDir(tool: ITool, testPath: string): Bluebird<void> {
      // is not something we want at this point because we don't even know yet if the user
      // wants to manage the game at all.
      (fileName: string) =>
@@ -76,7 +76,7 @@ index 898bae7..788f6a9 100644
          return Bluebird.reject(err);
        }),
    ).then(() => undefined);
-@@ -531,7 +532,7 @@ function testApplicationDirValid(
+@@ -563,7 +564,7 @@ function testApplicationDirValid(
      .then(() => {
        const game = application as IGame;
        if (game.queryModPath !== undefined) {
@@ -85,7 +85,7 @@ index 898bae7..788f6a9 100644
          const disco: IDiscoveryResult = {
            path: testPath,
            executable: exe !== game.executable() ? exe : undefined,
-@@ -540,7 +541,7 @@ function testApplicationDirValid(
+@@ -572,7 +573,7 @@ function testApplicationDirValid(
  
          return discoverRelativeTools(game, testPath, discoveredGames, onDiscoveredTool, normalize);
        } else {
@@ -95,7 +95,7 @@ index 898bae7..788f6a9 100644
            onDiscoveredTool(gameId, {
              ...application,
 diff --git a/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts b/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts
-index 0df35a7..d797474 100644
+index 0919167..b68a236 100644
 --- a/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts
 +++ b/src/renderer/src/extensions/gamemode_management/util/getGameVersion.ts
 @@ -1,5 +1,4 @@
@@ -113,10 +113,10 @@ index 0df35a7..d797474 100644
  import type { IGame } from "../../../types/IGame";
  import type { IDiscoveryResult } from "../types/IDiscoveryResult";
  
-@@ -42,7 +43,7 @@ async function fromExtension(game: IGame, discovery: IDiscoveryResult): Promise<
+@@ -44,7 +45,7 @@ async function fromExtension(game: IGame, discovery: IDiscoveryResult): Promise<
+ export type ExeVersion = { version: string } | { failure: "exe-not-found" | "exe-unreadable" };
  
- /** The version attribute of the discovered executable; null when it can't be read. */
- async function fromExecutable(game: IGame, discovery: IDiscoveryResult): Promise<string | null> {
+ async function readExecutable(game: IGame, discovery: IDiscoveryResult): Promise<ExeVersion> {
 -  const exePath = path.join(discovery.path, discovery.executable || game.executable());
 +  const exePath = resolvePlatformPath(discovery.path, discovery.executable || game.executable());
  

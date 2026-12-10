@@ -25,7 +25,7 @@ index aab87cd..1f738b2 100644
      });
    });
 diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/util/linux/gameTools.test.ts
-index 3e4ead4..e18dcf4 100644
+index 7e011ac..1cf51d6 100644
 --- a/src/renderer/src/util/linux/gameTools.test.ts
 +++ b/src/renderer/src/util/linux/gameTools.test.ts
 @@ -87,7 +87,11 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
@@ -56,8 +56,8 @@ index 3e4ead4..e18dcf4 100644
        prefix,
        app: "42",
        cwd: gamePath,
-@@ -142,14 +152,20 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
-     expect(await findLatestProton(steam)).toBe(latest);
+@@ -183,14 +193,20 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
+     );
    });
    it("keeps native tools native and requires an existing explicit Wine prefix", async () => {
 +    const input = path.join(gamePath, "Input.esp");
@@ -82,18 +82,19 @@ index 3e4ead4..e18dcf4 100644
      await expect(
        resolveGameTool("Tool.exe", [], { env: { WINEPREFIX: path.join(root, "missing") } }),
 diff --git a/src/renderer/src/util/linux/gameTools.ts b/src/renderer/src/util/linux/gameTools.ts
-index 9fa7e21..fd35aa1 100644
+index e1cef2a..a8f9a9d 100644
 --- a/src/renderer/src/util/linux/gameTools.ts
 +++ b/src/renderer/src/util/linux/gameTools.ts
-@@ -6,6 +6,7 @@ import {
+@@ -6,7 +6,7 @@ import {
    getCompatibilityGame,
    selectedGamePrefix,
  } from "../compatibilityPaths";
-+import { mapWineArgument } from "../linuxCompatibility";
+-import { removeLinuxOnlyEnvironment } from "../linuxCompatibility";
++import { mapWineArgument, removeLinuxOnlyEnvironment } from "../linuxCompatibility";
  import {
    buildProtonCommand,
    buildProtonEnvironment,
-@@ -39,7 +40,10 @@ export async function resolveGameTool(
+@@ -55,7 +55,10 @@ export async function resolveGameTool(
    const command = { executable, args, options };
    if (process.platform !== "linux" || !isWindowsExecutable(executable)) return command;
    if (!game && !options.env?.WINEPREFIX) return command;
@@ -105,7 +106,7 @@ index 9fa7e21..fd35aa1 100644
    const prefix = options.env?.WINEPREFIX ?? selectedGamePrefix(game);
    if (!prefix || !fs.existsSync(path.join(prefix, "drive_c"))) {
      throw new Error(
-@@ -62,7 +66,7 @@ export async function resolveGameTool(
+@@ -78,7 +81,7 @@ export async function resolveGameTool(
          "This tool's WINEPREFIX differs from the selected Steam game. Use the game's prefix with Proton.",
        );
      }
@@ -114,7 +115,7 @@ index 9fa7e21..fd35aa1 100644
      return {
        ...result,
        options: {
-@@ -78,7 +82,7 @@ export async function resolveGameTool(
+@@ -94,7 +97,7 @@ export async function resolveGameTool(
    }
    return {
      executable: "wine",

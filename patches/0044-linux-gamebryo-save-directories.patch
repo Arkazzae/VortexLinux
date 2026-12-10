@@ -124,10 +124,10 @@ index 703a42a..5f4599b 100644
      )
 diff --git a/extensions/gamebryo-savegame-management/test/saveDirectory.linux.test.ts b/extensions/gamebryo-savegame-management/test/saveDirectory.linux.test.ts
 new file mode 100644
-index 0000000..6ad7921
+index 0000000..d35deb6
 --- /dev/null
 +++ b/extensions/gamebryo-savegame-management/test/saveDirectory.linux.test.ts
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,158 @@
 +import * as fs from "node:fs";
 +import * as os from "node:os";
 +import * as path from "node:path";
@@ -146,13 +146,15 @@ index 0000000..6ad7921
 +}));
 +
 +const open = vi.fn();
-+vi.mock("@nexusmods/vortex-api", async () => ({
++vi.mock("@nexusmods/vortex-api", async (importOriginal) => ({
 +  log: vi.fn(),
 +  fs: {
 +    ensureDirAsync: (dir: string) =>
 +      fs.promises.mkdir(resolveCaseInsensitiveSync(dir), { recursive: true }),
 +  },
 +  util: {
++    // the extension's own mock has the reducer builders its modules use while they load
++    ...(await importOriginal<typeof import("../__mocks__/vortex-api")>()).util,
 +    opn: (dir: string) => open(dir),
 +    getVortexPath: () => process.env.VORTEX_LINUX_DOCUMENTS,
 +    getSafe: (await import("lodash")).default.get,

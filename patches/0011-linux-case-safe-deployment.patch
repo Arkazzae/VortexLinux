@@ -20,18 +20,18 @@ index b79aabe..350f4df 100644
              api,
              gameMode,
 diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/src/extensions/mod_management/index.ts
-index fd15d33..8de776b 100644
+index a0533bb..fc0967b 100644
 --- a/src/renderer/src/extensions/mod_management/index.ts
 +++ b/src/renderer/src/extensions/mod_management/index.ts
-@@ -148,6 +148,7 @@ import { dealWithExternalChanges } from "./util/externalChanges";
+@@ -156,6 +156,7 @@ import { dealWithExternalChanges } from "./util/externalChanges";
  import { attributeExtractor, upgradeExtractor } from "./util/extractors";
  import { registerAttributeExtractor } from "./util/filterModInfo";
  import { findModByRef } from "./util/findModByRef";
 +import getDeploymentNormalizeFunc from "./util/getDeploymentNormalizeFunc";
+ import { modAttributeActions } from "./util/mod_attribute_actions/modAttributeActions";
  import ModHistory from "./util/ModHistory";
  import renderModName from "./util/modName";
- import { getModSources, registerModSource } from "./util/modSource";
-@@ -295,7 +296,8 @@ async function deployModType(
+@@ -314,7 +315,8 @@ async function deployModType(
      count: lastDeployment.length,
    });
  
@@ -41,7 +41,7 @@ index fd15d33..8de776b 100644
    const newActivation = await deployMods(
      api,
      game.id,
-@@ -304,6 +306,7 @@ async function deployModType(
+@@ -323,6 +325,7 @@ async function deployModType(
      filteredModList,
      activator,
      lastDeployment,
@@ -49,8 +49,8 @@ index fd15d33..8de776b 100644
      typeId,
      new BlacklistSet(mergeResult[typeId]?.usedInMerge ?? [], game, normalize),
      genSubDirFunc(game, getModType(typeId)),
-@@ -1312,7 +1315,7 @@ function onDeploySingleMod(api: IExtensionApi) {
-     const subdir = genSubDirFunc(game, getModType(mod.type));
+@@ -1292,7 +1295,7 @@ function onDeploySingleMod(api: IExtensionApi) {
+     let deployed = false;
      await withActivationLock(async () => {
        try {
 -        const normalize = await getNormalizeFunc(dataPath);
@@ -178,7 +178,7 @@ index 971a8dc..8d173cb 100644
  
  describe("dealWithExternalChanges", () => {
 diff --git a/src/renderer/src/extensions/mod_management/util/externalChanges.ts b/src/renderer/src/extensions/mod_management/util/externalChanges.ts
-index 0e2a7c3..cb828b1 100644
+index c2dbf8a..960525d 100644
 --- a/src/renderer/src/extensions/mod_management/util/externalChanges.ts
 +++ b/src/renderer/src/extensions/mod_management/util/externalChanges.ts
 @@ -9,6 +9,7 @@ import {
@@ -331,7 +331,7 @@ index 0000000..bce30f4
 +  });
 +});
 diff --git a/src/renderer/src/util/getNormalizeFunc.ts b/src/renderer/src/util/getNormalizeFunc.ts
-index 82ebf60..a4f3dc6 100644
+index cc31e85..add1cb0 100644
 --- a/src/renderer/src/util/getNormalizeFunc.ts
 +++ b/src/renderer/src/util/getNormalizeFunc.ts
 @@ -28,6 +28,9 @@ function genNormalizeCase(): (input: string) => string {
@@ -439,3 +439,15 @@ index 107376d..11ada8a 100644
      }
      return current;
    } catch {
+diff --git a/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts b/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts
+index b2e108d..e7f94fc 100644
+--- a/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts
++++ b/src/renderer/src/extensions/mod_management/util/resolverInput.test.ts
+@@ -149,6 +149,7 @@ async function deployEachType(game: IDeployedGameHarness): Promise<TypeDeploymen
+       sortedMods.filter((mod) => (mod.type ?? "") === typeId),
+       method,
+       [],
++      await getNormalizeFunc(target),
+       typeId,
+       new BlacklistSet([], harnessGame, await getNormalizeFunc(target)),
+       genSubDirFunc(harnessGame, getModType(typeId)),

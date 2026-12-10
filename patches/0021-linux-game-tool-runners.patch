@@ -1,8 +1,8 @@
 diff --git a/src/renderer/src/ExtensionManager.ts b/src/renderer/src/ExtensionManager.ts
-index 6f1c70b..ee7a2f8 100644
+index 38ad8ed..bd4dc7c 100644
 --- a/src/renderer/src/ExtensionManager.ts
 +++ b/src/renderer/src/ExtensionManager.ts
-@@ -88,7 +88,11 @@ import type {
+@@ -93,7 +93,11 @@ import type {
  import { getApplication } from "./util/application";
  import { Archive } from "./util/archives";
  import { fileMD5 } from "./util/checksum";
@@ -15,15 +15,15 @@ index 6f1c70b..ee7a2f8 100644
  import { COMPANY_ID } from "./util/constants";
  import {
    MissingDependency,
-@@ -105,6 +109,7 @@ import getVortexPath from "./util/getVortexPath";
+@@ -110,6 +114,7 @@ import getVortexPath from "./util/getVortexPath";
  import type { i18n } from "./util/i18n";
  import { TString } from "./util/i18n";
  import lazyRequire from "./util/lazyRequire";
-+import { resolveGameTool } from "./util/linux/gameTools";
++import { gameToolEnvironment, resolveGameTool } from "./util/linux/gameTools";
  import { showError } from "./util/message";
  import { deregisterProtocolHandler, registerProtocolHandler } from "./util/protocolRegistration";
  import runElevatedCustomTool from "./util/runElevatedCustomTool";
-@@ -2344,6 +2349,7 @@ class ExtensionManager {
+@@ -2354,6 +2359,7 @@ class ExtensionManager {
      if (!truthy(executable)) {
        return PromiseBB.reject(new ProcessCanceled("Executable not set"));
      }
@@ -31,7 +31,7 @@ index 6f1c70b..ee7a2f8 100644
      const interpreter = this.mInterpreters[path.extname(executable).toLowerCase()];
      if (interpreter !== undefined) {
        try {
-@@ -2357,7 +2363,7 @@ class ExtensionManager {
+@@ -2367,7 +2373,7 @@ class ExtensionManager {
        }
      }
  
@@ -40,7 +40,7 @@ index 6f1c70b..ee7a2f8 100644
  
      // Detect if executable is a script file that requires shell: true
      // Common script extensions that need shell interpretation
-@@ -2374,7 +2380,7 @@ class ExtensionManager {
+@@ -2384,7 +2390,7 @@ class ExtensionManager {
      // I think the key is called "Path" on windows but I'm not willing to bet this is consistent
      // across all language variants and versions
      const pathEnvName = Object.keys(process.env).find((key) => key.toLowerCase() === "path");
@@ -49,7 +49,7 @@ index 6f1c70b..ee7a2f8 100644
        ...filteredEnvironment(),
        [pathEnvName]: process.env["PATH_ORIG"] || process.env["PATH"],
        ...options.env,
-@@ -2390,7 +2396,15 @@ class ExtensionManager {
+@@ -2400,7 +2406,15 @@ class ExtensionManager {
        this.applyStartHooks({ executable, args, options })
          .then((updatedParameters) => {
            ({ executable, args, options } = updatedParameters);
@@ -57,16 +57,16 @@ index 6f1c70b..ee7a2f8 100644
 +          return PromiseBB.resolve(resolveGameTool(executable, args, options, compatibilityGame));
 +        })
 +        .then((command) => {
++          env = gameToolEnvironment(executable, command, env);
 +          executable = command.executable;
 +          args = command.args;
 +          options = { ...options, ...command.options };
 +          cwd = options.cwd || cwd;
-+          env = { ...env, ...options.env };
 +          delete env[""];
          })
          .then(
            () =>
-@@ -2417,7 +2431,9 @@ class ExtensionManager {
+@@ -2427,7 +2441,9 @@ class ExtensionManager {
  
                  const child = spawn(
                    runExe,
@@ -162,10 +162,10 @@ index 058df74..08729b3 100644
    const key = JSON.stringify([
 diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/util/linux/gameTools.test.ts
 new file mode 100644
-index 0000000..3e4ead4
+index 0000000..7e011ac
 --- /dev/null
 +++ b/src/renderer/src/util/linux/gameTools.test.ts
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,212 @@
 +import { execFile } from "node:child_process";
 +import * as fs from "node:fs";
 +import * as os from "node:os";
@@ -175,7 +175,7 @@ index 0000000..3e4ead4
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 +
 +import { resetCompatibilityPathCache } from "../compatibilityPaths";
-+import { resolveGameTool } from "./gameTools";
++import { gameToolEnvironment, resolveGameTool } from "./gameTools";
 +import {
 +  findLatestProton,
 +  getConfiguredProtonName,
@@ -309,6 +309,47 @@ index 0000000..3e4ead4
 +    );
 +    expect(await findLatestProton(steam)).toBe(latest);
 +  });
++  it("finds the Proton versions Steam names without a dot", async () => {
++    const common = path.join(library, "steamapps/common");
++    for (const version of ["4.11", "5.0", "5.13", "6.3", "9.0 (Beta)"]) proton(`Proton ${version}`);
++    expect(await resolveProtonPath(steam, "proton_411")).toBe(path.join(common, "Proton 4.11"));
++    expect(await resolveProtonPath(steam, "proton_5")).toBe(path.join(common, "Proton 5.0"));
++    expect(await resolveProtonPath(steam, "proton_513")).toBe(path.join(common, "Proton 5.13"));
++    expect(await resolveProtonPath(steam, "proton_63")).toBe(path.join(common, "Proton 6.3"));
++    expect(await resolveProtonPath(steam, "proton_9")).toBe(path.join(common, "Proton 9.0 (Beta)"));
++    expect(await resolveProtonPath(steam, "proton_7")).toBeUndefined();
++  });
++  it("keeps the launcher's Linux .NET location and user folders from a tool Proton starts", async () => {
++    proton("Proton 10.0");
++    config({ 0: { name: "proton_10" } });
++    vi.stubEnv("DOTNET_ROOT", "/opt/Vortex/dotnet-linux-x64");
++    vi.stubEnv("DOTNET_ROOT_X64", "/opt/Vortex/dotnet-linux-x64");
++    vi.stubEnv("APPDATA", path.join(root, ".config"));
++    const game = { path: gamePath, store: "steam" };
++
++    const tool = await resolveGameTool("/tools/Editor.exe", [], {}, game);
++    const environment = gameToolEnvironment("/tools/Editor.exe", tool, { ...process.env });
++    expect(tool.executable).toContain("Proton 10.0");
++    expect(environment.DOTNET_ROOT).toBeUndefined();
++    expect(environment.DOTNET_ROOT_X64).toBeUndefined();
++    expect(environment.APPDATA).toBeUndefined();
++    expect(environment.WINEPREFIX).toBe(prefix);
++
++    const chosen = await resolveGameTool(
++      "/tools/Editor.exe",
++      [],
++      { env: { DOTNET_ROOT: "C:\\dotnet" } },
++      game,
++    );
++    expect(
++      gameToolEnvironment("/tools/Editor.exe", chosen, { ...process.env }).DOTNET_ROOT,
++    ).toBe("C:\\dotnet");
++
++    const native = await resolveGameTool("/tools/editor", [], {}, game);
++    expect(gameToolEnvironment("/tools/editor", native, { ...process.env }).DOTNET_ROOT).toBe(
++      "/opt/Vortex/dotnet-linux-x64",
++    );
++  });
 +  it("keeps native tools native and requires an existing explicit Wine prefix", async () => {
 +    expect(
 +      (await resolveGameTool("/tools/editor", [], {}, { path: gamePath, store: "steam" }))
@@ -339,10 +380,10 @@ index 0000000..3e4ead4
 +});
 diff --git a/src/renderer/src/util/linux/gameTools.ts b/src/renderer/src/util/linux/gameTools.ts
 new file mode 100644
-index 0000000..9fa7e21
+index 0000000..e1cef2a
 --- /dev/null
 +++ b/src/renderer/src/util/linux/gameTools.ts
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,104 @@
 +import * as fs from "node:fs";
 +import * as path from "node:path";
 +
@@ -351,6 +392,7 @@ index 0000000..9fa7e21
 +  getCompatibilityGame,
 +  selectedGamePrefix,
 +} from "../compatibilityPaths";
++import { removeLinuxOnlyEnvironment } from "../linuxCompatibility";
 +import {
 +  buildProtonCommand,
 +  buildProtonEnvironment,
@@ -373,6 +415,21 @@ index 0000000..9fa7e21
 +const runners = new Map<string, StoreRunner>();
 +export function registerGameToolRunner(store: string, runner: StoreRunner): void {
 +  runners.set(store, runner);
++}
++
++/**
++ * The environment a resolved tool starts in. Once Wine, Proton or a launcher is the
++ * command, the spawn wrapper no longer sees an .exe and leaves the environment as it
++ * is, so what only suits a Linux program is taken out here.
++ */
++export function gameToolEnvironment<T extends NodeJS.ProcessEnv>(
++  requested: string,
++  command: ToolCommand,
++  inherited: T,
++): T {
++  const env = { ...inherited, ...command.options.env };
++  if (command.executable !== requested) removeLinuxOnlyEnvironment(env);
++  return env;
 +}
 +
 +export async function resolveGameTool(
@@ -432,7 +489,7 @@ index 0000000..9fa7e21
 +  };
 +}
 diff --git a/src/renderer/src/util/linux/proton.ts b/src/renderer/src/util/linux/proton.ts
-index d6fe193..65a8d0e 100644
+index d6fe193..21a12c0 100644
 --- a/src/renderer/src/util/linux/proton.ts
 +++ b/src/renderer/src/util/linux/proton.ts
 @@ -1,9 +1,9 @@
@@ -448,7 +505,7 @@ index d6fe193..65a8d0e 100644
  
  export interface IProtonInfo {
    usesProton: boolean;
-@@ -11,226 +11,117 @@ export interface IProtonInfo {
+@@ -11,226 +11,121 @@ export interface IProtonInfo {
    protonPath?: string;
  }
  
@@ -655,13 +712,17 @@ index d6fe193..65a8d0e 100644
 +  if (exact) return exact;
 +  const keyword = /^proton_(.+)$/i.exec(protonName)?.[1];
 +  if (!keyword) return undefined;
-+  const pattern = /^\d+$/.test(keyword) ? new RegExp(`\\b${keyword}(?:\\.\\d+)?\\b`) : undefined;
++  const numbered = /^\d+$/.test(keyword);
 +  const matches = installed.filter((directory) => {
 +    const name = path.basename(directory).toLowerCase();
-+    return (
-+      name.startsWith("proton") &&
-+      (pattern ? pattern.test(name) : name.includes(keyword.toLowerCase()))
-+    );
++    if (!name.startsWith("proton")) return false;
++    if (!numbered) return name.includes(keyword.toLowerCase());
++    // Steam leaves out the dot and a minor version of zero: proton_9 is "Proton 9.0",
++    // proton_63 is "Proton 6.3" and proton_513 is "Proton 5.13".
++    const version = /^proton[\s_-]*(\d+)(?:\.(\d+))?/.exec(name);
++    if (version === null) return false;
++    const minor = Number(version[2] ?? 0) === 0 ? "" : version[2];
++    return version[1] + minor === keyword;
 +  });
 +  return matches.length === 1 ? matches[0] : undefined;
  }
@@ -743,7 +804,7 @@ index d6fe193..65a8d0e 100644
  export function buildProtonEnvironment(
    compatDataPath: string,
    steamPath: string,
-@@ -248,17 +139,10 @@ export function buildProtonEnvironment(
+@@ -248,17 +143,10 @@ export function buildProtonEnvironment(
      LD_PRELOAD: preloads.join(":"),
    };
  }
@@ -783,3 +844,56 @@ index 0aea742..dd42a48 100644
  }
  
  /**
+diff --git a/src/renderer/src/util/linuxCompatibility.ts b/src/renderer/src/util/linuxCompatibility.ts
+index b2ba252..e236616 100644
+--- a/src/renderer/src/util/linuxCompatibility.ts
++++ b/src/renderer/src/util/linuxCompatibility.ts
+@@ -64,28 +64,35 @@ function wineExecutable(): string {
+   return process.env.VORTEX_WINE ?? "wine";
+ }
+ 
+-function wineEnvironment(input: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
+-  const result: NodeJS.ProcessEnv = {
+-    ...process.env,
+-    ...input,
+-    WINEDEBUG: input?.WINEDEBUG ?? "-all",
+-    WINEPREFIX: input?.WINEPREFIX ?? linuxWinePrefix(),
+-  };
+-
++/**
++ * Takes out of an environment what only suits a Linux program, before Wine, Proton
++ * or a game launcher starts a Windows program with it.
++ */
++export function removeLinuxOnlyEnvironment(env: NodeJS.ProcessEnv): void {
+   // These are Linux-side compatibility placeholders for Node extensions.
+   // Let Wine populate its own canonical C:\\users\\... values instead.
+-  delete result.APPDATA;
+-  delete result.LOCALAPPDATA;
+-  delete result.USERPROFILE;
++  delete env.APPDATA;
++  delete env.LOCALAPPDATA;
++  delete env.USERPROFILE;
+ 
+   // The launcher points these at the Linux .NET runtime, where a Windows .NET
+   // program would look for hostfxr.dll and give up. Drop the inherited values;
+   // a different one the caller sets for this process stays.
+   for (const name of ["DOTNET_ROOT", "DOTNET_ROOT_X64"]) {
+-    if (result[name] !== undefined && result[name] === process.env[name]) {
+-      delete result[name];
++    if (env[name] !== undefined && env[name] === process.env[name]) {
++      delete env[name];
+     }
+   }
++}
++
++function wineEnvironment(input: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
++  const result: NodeJS.ProcessEnv = {
++    ...process.env,
++    ...input,
++    WINEDEBUG: input?.WINEDEBUG ?? "-all",
++    WINEPREFIX: input?.WINEPREFIX ?? linuxWinePrefix(),
++  };
++  removeLinuxOnlyEnvironment(result);
+   return result;
+ }
+ 
