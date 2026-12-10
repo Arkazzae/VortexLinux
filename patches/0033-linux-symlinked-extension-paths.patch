@@ -165,19 +165,28 @@ index 0000000..d761cdd
 +  return stack.match(re)?.[2] ?? "unknown";
 +}
 diff --git a/src/renderer/src/util/extensionRequire.linux.test.ts b/src/renderer/src/util/extensionRequire.linux.test.ts
-index 0d29edb..1cfec04 100644
+index 0d29edb..d430785 100644
 --- a/src/renderer/src/util/extensionRequire.linux.test.ts
 +++ b/src/renderer/src/util/extensionRequire.linux.test.ts
-@@ -12,6 +12,8 @@ vi.mock("../extensions/extension_manager/queries", () => ({ findInstalled: vi.fn
- vi.mock("./deprecatedApiUsage", () => ({ deprecatedApiGet: vi.fn() }));
+@@ -9,10 +9,16 @@ vi.mock("../api", () => ({}));
+ vi.mock("../controls/ReactSelectWrap", () => ({}));
+ vi.mock("../ExtensionManager", () => ({ default: { getExtensionPaths: () => modules.paths } }));
+ vi.mock("../extensions/extension_manager/queries", () => ({ findInstalled: vi.fn() }));
+-vi.mock("./deprecatedApiUsage", () => ({ deprecatedApiGet: vi.fn() }));
++vi.mock("./deprecatedApiUsage", () => ({
++  deprecatedApiGet: vi.fn(),
++  makeCallerReporter: vi.fn(() => () => undefined),
++}));
  vi.mock("./webpack-hacks", () => ({ webpackRequireHack: modules.load }));
  
 +import * as api from "../api";
 +import type { IRegisteredExtension } from "../types/extensions";
  import { setCompatibilityGameProvider } from "./compatibilityPaths";
++import { makeCallerReporter } from "./deprecatedApiUsage";
  import { extensionRequire } from "./extensionRequire";
  
-@@ -60,4 +62,57 @@ describe.runIf(process.platform === "linux")("extension-only filesystem require"
+ describe.runIf(process.platform === "linux")("extension-only filesystem require", () => {
+@@ -60,4 +66,79 @@ describe.runIf(process.platform === "linux")("extension-only filesystem require"
        fs.rmSync(root, { recursive: true, force: true });
      }
    });
@@ -230,6 +239,28 @@ index 0d29edb..1cfec04 100644
 +      );
 +      const extModule = { filename: path.join(real, "game-example", "index.js") };
 +      expect(load.call(extModule, "vortex-api") === api).toBe(false);
++    } finally {
++      fs.rmSync(root, { recursive: true, force: true });
++    }
++  });
++
++  it("reports react-markdown use for an extension reached through a symlinked root", () => {
++    const { root, linked, real } = symlinkedExtensionRoot();
++    try {
++      modules.paths = [{ path: linked }];
++      const extension = {
++        name: "markdown-example",
++        namespace: "markdown-example",
++        path: path.join(linked, "game-example"),
++      } as IRegisteredExtension;
++      const load = extensionRequire(
++        vi.fn(),
++        () => [extension],
++        () => ({}),
++      );
++      const extModule = { filename: path.join(real, "game-example", "index.js") };
++      expect(load.call(extModule, "react-markdown")).toBeTypeOf("function");
++      expect(makeCallerReporter).toHaveBeenCalledWith(extension, undefined);
 +    } finally {
 +      fs.rmSync(root, { recursive: true, force: true });
 +    }
