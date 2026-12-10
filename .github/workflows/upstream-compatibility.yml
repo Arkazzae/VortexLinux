@@ -668,7 +668,10 @@ jobs:
       - test-packages
       - finalize-source
       - publish-package
-    if: ${{ always() && github.event_name == 'schedule' }}
+    # Not after a cancelled run: a push to master cancels a scheduled run in the same
+    # concurrency group, and that is not a failed update. A job that fails or times out
+    # still gets here.
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
