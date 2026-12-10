@@ -162,10 +162,10 @@ index 058df74..08729b3 100644
    const key = JSON.stringify([
 diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/util/linux/gameTools.test.ts
 new file mode 100644
-index 0000000..3e4ead4
+index 0000000..82262e4
 --- /dev/null
 +++ b/src/renderer/src/util/linux/gameTools.test.ts
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,181 @@
 +import { execFile } from "node:child_process";
 +import * as fs from "node:fs";
 +import * as os from "node:os";
@@ -309,6 +309,16 @@ index 0000000..3e4ead4
 +    );
 +    expect(await findLatestProton(steam)).toBe(latest);
 +  });
++  it("finds the Proton versions Steam names without a dot", async () => {
++    const common = path.join(library, "steamapps/common");
++    for (const version of ["4.11", "5.0", "5.13", "6.3", "9.0 (Beta)"]) proton(`Proton ${version}`);
++    expect(await resolveProtonPath(steam, "proton_411")).toBe(path.join(common, "Proton 4.11"));
++    expect(await resolveProtonPath(steam, "proton_5")).toBe(path.join(common, "Proton 5.0"));
++    expect(await resolveProtonPath(steam, "proton_513")).toBe(path.join(common, "Proton 5.13"));
++    expect(await resolveProtonPath(steam, "proton_63")).toBe(path.join(common, "Proton 6.3"));
++    expect(await resolveProtonPath(steam, "proton_9")).toBe(path.join(common, "Proton 9.0 (Beta)"));
++    expect(await resolveProtonPath(steam, "proton_7")).toBeUndefined();
++  });
 +  it("keeps native tools native and requires an existing explicit Wine prefix", async () => {
 +    expect(
 +      (await resolveGameTool("/tools/editor", [], {}, { path: gamePath, store: "steam" }))
@@ -432,7 +442,7 @@ index 0000000..9fa7e21
 +  };
 +}
 diff --git a/src/renderer/src/util/linux/proton.ts b/src/renderer/src/util/linux/proton.ts
-index d6fe193..65a8d0e 100644
+index d6fe193..21a12c0 100644
 --- a/src/renderer/src/util/linux/proton.ts
 +++ b/src/renderer/src/util/linux/proton.ts
 @@ -1,9 +1,9 @@
@@ -448,7 +458,7 @@ index d6fe193..65a8d0e 100644
  
  export interface IProtonInfo {
    usesProton: boolean;
-@@ -11,226 +11,117 @@ export interface IProtonInfo {
+@@ -11,226 +11,121 @@ export interface IProtonInfo {
    protonPath?: string;
  }
  
@@ -655,13 +665,17 @@ index d6fe193..65a8d0e 100644
 +  if (exact) return exact;
 +  const keyword = /^proton_(.+)$/i.exec(protonName)?.[1];
 +  if (!keyword) return undefined;
-+  const pattern = /^\d+$/.test(keyword) ? new RegExp(`\\b${keyword}(?:\\.\\d+)?\\b`) : undefined;
++  const numbered = /^\d+$/.test(keyword);
 +  const matches = installed.filter((directory) => {
 +    const name = path.basename(directory).toLowerCase();
-+    return (
-+      name.startsWith("proton") &&
-+      (pattern ? pattern.test(name) : name.includes(keyword.toLowerCase()))
-+    );
++    if (!name.startsWith("proton")) return false;
++    if (!numbered) return name.includes(keyword.toLowerCase());
++    // Steam leaves out the dot and a minor version of zero: proton_9 is "Proton 9.0",
++    // proton_63 is "Proton 6.3" and proton_513 is "Proton 5.13".
++    const version = /^proton[\s_-]*(\d+)(?:\.(\d+))?/.exec(name);
++    if (version === null) return false;
++    const minor = Number(version[2] ?? 0) === 0 ? "" : version[2];
++    return version[1] + minor === keyword;
 +  });
 +  return matches.length === 1 ? matches[0] : undefined;
  }
@@ -743,7 +757,7 @@ index d6fe193..65a8d0e 100644
  export function buildProtonEnvironment(
    compatDataPath: string,
    steamPath: string,
-@@ -248,17 +139,10 @@ export function buildProtonEnvironment(
+@@ -248,17 +143,10 @@ export function buildProtonEnvironment(
      LD_PRELOAD: preloads.join(":"),
    };
  }

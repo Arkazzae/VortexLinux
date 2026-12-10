@@ -25,7 +25,7 @@ index aab87cd..1f738b2 100644
      });
    });
 diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/util/linux/gameTools.test.ts
-index 3e4ead4..e18dcf4 100644
+index 82262e4..0286fcb 100644
 --- a/src/renderer/src/util/linux/gameTools.test.ts
 +++ b/src/renderer/src/util/linux/gameTools.test.ts
 @@ -87,7 +87,11 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
@@ -56,8 +56,8 @@ index 3e4ead4..e18dcf4 100644
        prefix,
        app: "42",
        cwd: gamePath,
-@@ -142,14 +152,20 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
-     expect(await findLatestProton(steam)).toBe(latest);
+@@ -152,14 +162,20 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
+     expect(await resolveProtonPath(steam, "proton_7")).toBeUndefined();
    });
    it("keeps native tools native and requires an existing explicit Wine prefix", async () => {
 +    const input = path.join(gamePath, "Input.esp");
