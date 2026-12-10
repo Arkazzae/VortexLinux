@@ -1,8 +1,8 @@
 diff --git a/src/renderer/src/extensions/hardlink_activator/index.ts b/src/renderer/src/extensions/hardlink_activator/index.ts
-index 65edd22..e19ebec 100644
+index 3382a45..54389e3 100644
 --- a/src/renderer/src/extensions/hardlink_activator/index.ts
 +++ b/src/renderer/src/extensions/hardlink_activator/index.ts
-@@ -22,6 +22,7 @@ import type {
+@@ -23,6 +23,7 @@ import type {
    IDeploymentMethod,
    IUnavailableReason,
  } from "../mod_management/types/IDeploymentMethod";
@@ -10,7 +10,7 @@ index 65edd22..e19ebec 100644
  import { collectHardlinkKeys, purgeMatchingHardlinks } from "./hardlinkIdentity";
  
  export class FileFound extends Error {
-@@ -137,16 +138,19 @@ class DeploymentMethod extends LinkingDeployment {
+@@ -138,16 +139,19 @@ class DeploymentMethod extends LinkingDeployment {
                },
              );
            },
@@ -41,20 +41,20 @@ index 65edd22..e19ebec 100644
        }
      } catch (err) {
 diff --git a/src/renderer/src/extensions/mod_management/reducers/settings.ts b/src/renderer/src/extensions/mod_management/reducers/settings.ts
-index 5c58c00..0e3f612 100644
+index 8b8229c..8384b99 100644
 --- a/src/renderer/src/extensions/mod_management/reducers/settings.ts
 +++ b/src/renderer/src/extensions/mod_management/reducers/settings.ts
-@@ -28,7 +28,9 @@ export const settingsReducer: IReducerSpec = {
-   },
-   defaults: {
-     installPath: {},
--    installPathMode: "userData",
-+    // Linux game libraries commonly live on a separate mounted filesystem.
-+    // Defaulting to USERDATA there makes hardlink deployment impossible.
-+    installPathMode: process.platform === "linux" ? "suggested" : "userData",
-     suggestInstallPathDirectory: "Vortex Mods",
-     modlistState: {},
-     activator: {},
+@@ -18,7 +18,9 @@ type ModsSettingsState = Omit<ISettingsMods, "installerSandbox">;
+ 
+ const defaultState: ModsSettingsState = {
+   installPath: {},
+-  installPathMode: "userData",
++  // Linux game libraries commonly live on a separate mounted filesystem.
++  // Defaulting to USERDATA there makes hardlink deployment impossible.
++  installPathMode: process.platform === "linux" ? "suggested" : "userData",
+   suggestInstallPathDirectory: "Vortex Mods",
+   modlistState: {},
+   activator: {},
 diff --git a/src/renderer/src/extensions/mod_management/util/stagingFix.test.ts b/src/renderer/src/extensions/mod_management/util/stagingFix.test.ts
 new file mode 100644
 index 0000000..8f57749
@@ -136,7 +136,7 @@ index 0000000..8ac0ffe
 +  return true;
 +}
 diff --git a/src/renderer/src/extensions/move_activator/index.ts b/src/renderer/src/extensions/move_activator/index.ts
-index ee710ad..5b639f4 100644
+index 6935fa2..b4b0f32 100644
 --- a/src/renderer/src/extensions/move_activator/index.ts
 +++ b/src/renderer/src/extensions/move_activator/index.ts
 @@ -24,6 +24,7 @@ import type {
@@ -147,7 +147,7 @@ index ee710ad..5b639f4 100644
  
  const LNK_EXT = ".vortex_lnk";
  
-@@ -137,16 +138,19 @@ class DeploymentMethod extends LinkingDeployment {
+@@ -140,16 +141,19 @@ class DeploymentMethod extends LinkingDeployment {
                },
              );
            },

@@ -1,8 +1,8 @@
 # Maintainer: Arkazzae <https://github.com/Arkazzae>
 
 pkgname=vortex-linux
-pkgver=2.11.0
-pkgrel=3
+pkgver=2.12.0
+pkgrel=1
 pkgdesc="Community build of Vortex with generic Linux compatibility patches"
 arch=('x86_64')
 url="https://github.com/Arkazzae/VortexLinux"
@@ -96,7 +96,7 @@ conflicts=('vortex' 'vortex-bin' 'vortex-git')
 options=('!debug' '!strip')
 install=vortex.install
 
-_upstream_commit='9c785f8ae3741def2421d6a1ed66cf52b1035414'
+_upstream_commit='a1de492abd5e1a6a93c3ff53fe042023e1537167'
 _pnpm='11.10.0'
 _dotnet6='6.0.36'
 _dotnet8='8.0.29'

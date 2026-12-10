@@ -1,15 +1,16 @@
 diff --git a/src/renderer/src/extensions/gamemode_management/index.ts b/src/renderer/src/extensions/gamemode_management/index.ts
+index 9d202db..436b725 100644
 --- a/src/renderer/src/extensions/gamemode_management/index.ts
 +++ b/src/renderer/src/extensions/gamemode_management/index.ts
-@@ -38,6 +38,7 @@ import local from "../../util/local";
+@@ -43,6 +43,7 @@ import { isContributed } from "../../util/isContributed";
+ import local from "../../util/local";
  import { showError } from "../../util/message";
  import { resolveNativeExecutable, resolvePlatformPath } from "../../util/nativeExecutable";
- import opn from "../../util/opn";
 +import { usesWinePrefix } from "../../util/compatibilityPaths";
  import { activeGameId, activeProfile } from "../../util/selectors";
  import { getSafe } from "../../util/storeHelper";
  import { batchDispatch } from "../../util/util";
-@@ -78,6 +79,7 @@ import { identifyStore } from "./util/identifyStore";
+@@ -84,6 +85,7 @@ import { identifyStore } from "./util/identifyStore";
  import { getModType, getModTypeExtensions, registerModType } from "./util/modTypeExtensions";
  import ProcessMonitor from "./util/ProcessMonitor";
  import queryGameInfo from "./util/queryGameInfo";
@@ -17,7 +18,7 @@ diff --git a/src/renderer/src/extensions/gamemode_management/index.ts b/src/rend
  import {} from "./views/GamePicker";
  import HideGameIcon from "./views/HideGameIcon";
  import ModTypeWidget from "./views/ModTypeWidget";
-@@ -918,6 +920,14 @@ function init(context: IExtensionContext): boolean {
+@@ -937,6 +939,14 @@ function init(context: IExtensionContext): boolean {
      },
    );
  
@@ -32,7 +33,7 @@ diff --git a/src/renderer/src/extensions/gamemode_management/index.ts b/src/rend
    context.registerDashlet(
      "Recently Managed",
      2,
-@@ -958,6 +968,7 @@ function init(context: IExtensionContext): boolean {
+@@ -977,6 +987,7 @@ function init(context: IExtensionContext): boolean {
        },
      );
      $.gameModeManager = gameModeManager;
@@ -42,6 +43,7 @@ diff --git a/src/renderer/src/extensions/gamemode_management/index.ts b/src/rend
      GameStoreHelperInstance.attach(() => gameModeManager.gameStores);
 diff --git a/src/renderer/src/extensions/gamemode_management/util/winePrefixNotification.ts b/src/renderer/src/extensions/gamemode_management/util/winePrefixNotification.ts
 new file mode 100644
+index 0000000..58d4ba7
 --- /dev/null
 +++ b/src/renderer/src/extensions/gamemode_management/util/winePrefixNotification.ts
 @@ -0,0 +1,85 @@
@@ -303,9 +305,10 @@ index 0000000..1dc6ebb
 +  );
 +}
 diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
+index bbccc88..8293a44 100644
 --- a/src/renderer/src/util/compatibilityPaths.ts
 +++ b/src/renderer/src/util/compatibilityPaths.ts
-@@ -89,6 +89,17 @@ function resolveGamePrefix(game: CompatibilityGame): string | null | undefined {
+@@ -91,6 +91,17 @@ function resolveGamePrefix(game: CompatibilityGame): string | null | undefined {
    return undefined;
  }
  
@@ -325,6 +328,7 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
   * everything: $WINEPREFIX, or ~/.wine when that isn't set.
 diff --git a/src/renderer/src/util/linux/winePrefixSetting.test.ts b/src/renderer/src/util/linux/winePrefixSetting.test.ts
 new file mode 100644
+index 0000000..5c9dbe4
 --- /dev/null
 +++ b/src/renderer/src/util/linux/winePrefixSetting.test.ts
 @@ -0,0 +1,194 @@
@@ -524,6 +528,7 @@ new file mode 100644
 +});
 diff --git a/src/renderer/src/util/linux/winePrefixSetting.ts b/src/renderer/src/util/linux/winePrefixSetting.ts
 new file mode 100644
+index 0000000..83583e7
 --- /dev/null
 +++ b/src/renderer/src/util/linux/winePrefixSetting.ts
 @@ -0,0 +1,87 @@

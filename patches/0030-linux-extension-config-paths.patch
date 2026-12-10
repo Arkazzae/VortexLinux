@@ -1,7 +1,8 @@
 diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
+index ce24cc7..507fe8d 100644
 --- a/src/renderer/src/util/compatibilityPaths.ts
 +++ b/src/renderer/src/util/compatibilityPaths.ts
-@@ -232,7 +232,11 @@
+@@ -234,7 +234,11 @@ function prefixUsers(users: string[]): string[] {
    return selected !== undefined ? [selected] : users;
  }
  
@@ -14,7 +15,7 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
    return prefixes.flatMap((prefix) => {
      const users = path.join(prefix, "drive_c", "users");
      try {
-@@ -240,13 +244,23 @@
+@@ -242,13 +246,23 @@ function windowsUserRoots(prefixes: string[], relativeRoot: string[]): string[]
          .readdirSync(users, { withFileTypes: true })
          .filter(
            (entry) =>
@@ -41,7 +42,7 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
      } catch {
        return [];
      }
-@@ -263,6 +277,11 @@
+@@ -265,6 +279,11 @@ function resolveCandidate(
    let existingParts = 0;
  
    try {
@@ -53,7 +54,7 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
      for (const [index, part] of parts.entries()) {
        const exact = path.join(current, part);
        if (fs.existsSync(exact)) {
-@@ -299,6 +318,28 @@
+@@ -301,6 +320,28 @@ export function resolveSelectedWindowsUserPathSync(input: string): string {
  }
  
  export function resolveWindowsUserPathSync(input: string): string {
@@ -82,7 +83,7 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
    if (process.platform !== "linux" || !path.isAbsolute(input)) {
      return input;
    }
-@@ -312,7 +353,10 @@
+@@ -314,7 +355,10 @@ export function resolveWindowsUserPathSync(input: string): string {
    const candidates = linuxUserPathMappings()
      .flatMap((mapping) => {
        const relative = path.relative(mapping.linuxRoot, input);
@@ -94,7 +95,7 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
          return [];
        }
        const myGames = relative.split(path.sep)[0].toLowerCase() === "my games";
-@@ -320,20 +364,24 @@
+@@ -322,20 +366,24 @@ export function resolveWindowsUserPathSync(input: string): string {
        prefixes ??= compatibilityPrefixes();
        if (prefixes === undefined) {
          if (!gameData) return [];
@@ -129,9 +130,10 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
      .filter((candidate): candidate is ICandidate => candidate !== undefined);
  
 diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer/src/util/compatibilitySelection.test.ts
+index ee058f2..17769d9 100644
 --- a/src/renderer/src/util/compatibilitySelection.test.ts
 +++ b/src/renderer/src/util/compatibilitySelection.test.ts
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  
  import {
    resetCompatibilityPathCache,
@@ -139,7 +141,7 @@ diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer
    resolveWindowsUserPathSync,
    setCompatibilityGameProvider,
  } from "./compatibilityPaths";
-@@ -194,4 +195,125 @@
+@@ -194,4 +195,125 @@ describe.runIf(process.platform === "linux")("selected compatibility prefix", ()
      resetCompatibilityPathCache();
      expect(resolveWindowsUserPathSync(path.join(documents, relative))).toBe(expected);
    });
@@ -267,6 +269,7 @@ diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer
  });
 diff --git a/src/renderer/src/util/extensionFs.ts b/src/renderer/src/util/extensionFs.ts
 new file mode 100644
+index 0000000..7da7e8b
 --- /dev/null
 +++ b/src/renderer/src/util/extensionFs.ts
 @@ -0,0 +1,141 @@
@@ -413,6 +416,7 @@ new file mode 100644
 +}
 diff --git a/src/renderer/src/util/extensionFs.test.ts b/src/renderer/src/util/extensionFs.test.ts
 new file mode 100644
+index 0000000..5d4f6f7
 --- /dev/null
 +++ b/src/renderer/src/util/extensionFs.test.ts
 @@ -0,0 +1,294 @@
@@ -711,17 +715,18 @@ new file mode 100644
 +  }
 +});
 diff --git a/src/renderer/src/util/extensionRequire.ts b/src/renderer/src/util/extensionRequire.ts
+index 8b8fbd4..af44c34 100644
 --- a/src/renderer/src/util/extensionRequire.ts
 +++ b/src/renderer/src/util/extensionRequire.ts
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import { findInstalled } from "../extensions/extension_manager/queries";
  import type { IRegisteredExtension } from "../types/extensions";
  import type { IExtensionState } from "../types/IState";
- import { deprecatedApiGet } from "./deprecatedApiUsage";
+ import { deprecatedApiGet, makeCallerReporter } from "./deprecatedApiUsage";
 +import { wrapExtensionFs } from "./extensionFs";
  import type { LogLevel } from "./log";
+ import { makeExtensionReactMarkdown } from "./react_markdown/ReactMarkdown";
  import { webpackRequireHack } from "./webpack-hacks";
- 
-@@ -105,7 +106,7 @@
+@@ -109,7 +110,7 @@ const handlerMapReactMarkdown: {
   * @param {any} orig
   * @returns
   */
@@ -730,7 +735,7 @@ diff --git a/src/renderer/src/util/extensionRequire.ts b/src/renderer/src/util/e
    orig,
    getExtensions: () => IRegisteredExtension[],
    getInstalled: () => Record<string, IExtensionState>,
-@@ -146,7 +147,7 @@
+@@ -161,7 +162,7 @@ function extensionRequire(
        if (res === undefined) {
          res = orig.apply(this, arguments);
        }
@@ -739,10 +744,11 @@ diff --git a/src/renderer/src/util/extensionRequire.ts b/src/renderer/src/util/e
      } else {
        return orig.apply(this, arguments);
      }
-diff --git a/src/renderer/src/util/extensionRequire.test.ts b/src/renderer/src/util/extensionRequire.test.ts
+diff --git a/src/renderer/src/util/extensionRequire.linux.test.ts b/src/renderer/src/util/extensionRequire.linux.test.ts
 new file mode 100644
+index 0000000..0d29edb
 --- /dev/null
-+++ b/src/renderer/src/util/extensionRequire.test.ts
++++ b/src/renderer/src/util/extensionRequire.linux.test.ts
 @@ -0,0 +1,63 @@
 +import * as fs from "node:fs";
 +import * as os from "node:os";
@@ -808,9 +814,10 @@ new file mode 100644
 +  });
 +});
 diff --git a/src/renderer/src/util/linuxSelfTest.ts b/src/renderer/src/util/linuxSelfTest.ts
+index a230822..3df2cf1 100644
 --- a/src/renderer/src/util/linuxSelfTest.ts
 +++ b/src/renderer/src/util/linuxSelfTest.ts
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import {
    purgeMatchingHardlinks,
  } from "../extensions/hardlink_activator/hardlinkIdentity";
  import { resolveWindowsUserPathSync, setCompatibilityGameProvider } from "./compatibilityPaths";
@@ -818,7 +825,7 @@ diff --git a/src/renderer/src/util/linuxSelfTest.ts b/src/renderer/src/util/linu
  import { resolveGameTool } from "./linux/gameTools";
  import { heroicPrefix, readHeroicGames } from "./linux/heroic";
  import { resolveCaseInsensitiveSync } from "./linuxCompatibility";
-@@ -17,7 +18,12 @@
+@@ -17,7 +18,12 @@ import { GetPrivateProfileString, WritePrivateProfileString } from "./linuxIni";
  
  export async function runLinuxSelfTest(): Promise<void> {
    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vortex-runtime-fixtures-"));
@@ -832,7 +839,7 @@ diff --git a/src/renderer/src/util/linuxSelfTest.ts b/src/renderer/src/util/linu
    const previous = variables.map((key) => process.env[key]);
    const prefix = path.join(root, "prefix");
    const documents = path.join(root, "Documents");
-@@ -25,6 +31,7 @@
+@@ -25,6 +31,7 @@ export async function runLinuxSelfTest(): Promise<void> {
      process.env.VORTEX_LINUX_DOCUMENTS = documents;
      process.env.XDG_CONFIG_HOME = path.join(root, "config");
      process.env.VORTEX_USERDATA = path.join(root, "config/Vortex");
@@ -840,7 +847,7 @@ diff --git a/src/renderer/src/util/linuxSelfTest.ts b/src/renderer/src/util/linu
      const ini = path.join(
        prefix,
        "drive_c/users/steamuser/Documents/My Games/Example/settings.ini",
-@@ -55,6 +62,23 @@
+@@ -55,6 +62,23 @@ export async function runLinuxSelfTest(): Promise<void> {
        resolveWindowsUserPathSync(process.env.VORTEX_USERDATA),
        process.env.VORTEX_USERDATA,
      );
@@ -864,7 +871,7 @@ diff --git a/src/renderer/src/util/linuxSelfTest.ts b/src/renderer/src/util/linu
      setCompatibilityGameProvider(undefined);
  
      const staging = path.join(root, "staging");
-@@ -117,7 +141,7 @@
+@@ -117,7 +141,7 @@ export async function runLinuxSelfTest(): Promise<void> {
        prefix,
      });
      console.log(

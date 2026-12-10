@@ -1,5 +1,6 @@
 diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.staging.test.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.staging.test.ts
 new file mode 100644
+index 0000000..053be3b
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.staging.test.ts
 @@ -0,0 +1,131 @@
@@ -135,9 +136,10 @@ new file mode 100644
 +  );
 +}
 diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
+index 6c2bfa4..06a0cb6 100644
 --- a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
 +++ b/src/renderer/src/extensions/mod_management/LinkingDeployment.ts
-@@ -376,8 +376,11 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -388,8 +388,11 @@ abstract class LinkingActivator implements IDeploymentMethod {
      deployPath: string,
      blackList: BlacklistSet,
    ): Promise<void> {
@@ -151,7 +153,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
          .statAsync(sourcePath)
          .then(() =>
            turbowalk(
-@@ -414,32 +417,35 @@ abstract class LinkingActivator implements IDeploymentMethod {
+@@ -426,32 +429,35 @@ abstract class LinkingActivator implements IDeploymentMethod {
              return null;
            }
            throw err;
@@ -211,6 +213,7 @@ diff --git a/src/renderer/src/extensions/mod_management/LinkingDeployment.ts b/s
    public prePurge(): Promise<void> {
 diff --git a/src/renderer/src/extensions/mod_management/index.deploymentTargets.test.ts b/src/renderer/src/extensions/mod_management/index.deploymentTargets.test.ts
 new file mode 100644
+index 0000000..ba40c01
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/index.deploymentTargets.test.ts
 @@ -0,0 +1,276 @@
@@ -491,11 +494,12 @@ new file mode 100644
 +  });
 +});
 diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/src/extensions/mod_management/index.ts
+index fc0967b..5219ba1 100644
 --- a/src/renderer/src/extensions/mod_management/index.ts
 +++ b/src/renderer/src/extensions/mod_management/index.ts
-@@ -154,6 +154,10 @@ import renderModName from "./util/modName";
- import { getModSources, registerModSource } from "./util/modSource";
- import sortMods from "./util/sort";
+@@ -164,6 +164,10 @@ import { getModSources, registerModSource } from "./util/modSource";
+ import { registerLockfileContribution, registerResolveLockFile } from "./util/resolveLockFile";
+ import { doSortMods } from "./util/sort";
  import { setResolvedCB } from "./util/testModReference";
 +import {
 +  validateDeploymentTargets,
@@ -504,7 +508,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
  import ActivationButton from "./views/ActivationButton";
  import DeactivationButton from "./views/DeactivationButton";
  import type { IDuplicatesMap, IRemoveDuplicateMap } from "./views/DuplicatesDialog";
-@@ -397,30 +401,6 @@ async function deployAllModTypes(
+@@ -416,30 +420,6 @@ async function deployAllModTypes(
    }
  }
  
@@ -535,7 +539,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
  function checkIncompatibilities(
    api: IExtensionApi,
    profile: IProfile,
-@@ -667,7 +647,7 @@ function deployableModTypes(modPaths: { [typeId: string]: string }) {
+@@ -661,7 +641,7 @@ function deployableModTypes(modPaths: { [typeId: string]: string }) {
    return Object.keys(modPaths).filter((typeId) => truthy(modPaths[typeId]));
  }
  
@@ -544,7 +548,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
    return (
      api: IExtensionApi,
      manual: boolean,
-@@ -725,7 +705,7 @@ function genUpdateModDeployment(installManager: InstallManager) {
+@@ -719,7 +699,7 @@ function genUpdateModDeployment(installManager: InstallManager) {
      }
      const stagingPath = installPathForGame(state, gameId);
  
@@ -553,7 +557,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
      const activator = getCurrentActivator(state, gameId, true);
  
      if (activator === undefined) {
-@@ -818,15 +798,18 @@ function genUpdateModDeployment(installManager: InstallManager) {
+@@ -812,15 +792,18 @@ function genUpdateModDeployment(installManager: InstallManager) {
                  await installManager.waitForIdle();
                }
  
@@ -578,7 +582,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
                notification.message = t("Deploying mods");
                if (showNotification) {
                  api.sendNotification(notification);
-@@ -862,6 +845,23 @@ function genUpdateModDeployment(installManager: InstallManager) {
+@@ -856,6 +839,23 @@ function genUpdateModDeployment(installManager: InstallManager) {
                  log("warn", "profile no longer found?", profileId);
                }
  
@@ -602,7 +606,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
                progress(t("Checking for external changes"), 5);
                await dealWithExternalChanges(
                  api,
-@@ -895,10 +895,6 @@ function genUpdateModDeployment(installManager: InstallManager) {
+@@ -889,10 +889,6 @@ function genUpdateModDeployment(installManager: InstallManager) {
                const deployProgress = (name, percent) =>
                  progress(t("Deploying: ") + name, 50 + percent / 2, name);
  
@@ -613,7 +617,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
                await deployAllModTypes(
                  api,
                  activator,
-@@ -948,6 +944,7 @@ function genUpdateModDeployment(installManager: InstallManager) {
+@@ -942,6 +938,7 @@ function genUpdateModDeployment(installManager: InstallManager) {
              if (err instanceof UserCanceled) {
                // nop
              } else if (err instanceof ProcessCanceled) {
@@ -621,7 +625,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
                api.sendNotification({
                  type: "warning",
                  title: "Deployment interrupted",
-@@ -1275,7 +1272,7 @@ function onModsEnabled(api: IExtensionApi, deploymentTimer: Debouncer) {
+@@ -1254,7 +1251,7 @@ function onModsEnabled(api: IExtensionApi, deploymentTimer: Debouncer) {
    };
  }
  
@@ -630,7 +634,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
    return async (gameId: string, modId: string, enable?: boolean) => {
      const state: IState = api.store.getState();
      const game = getGame(gameId);
-@@ -1293,8 +1290,19 @@ function onDeploySingleMod(api: IExtensionApi) {
+@@ -1272,8 +1269,19 @@ function onDeploySingleMod(api: IExtensionApi) {
        return;
      }
  
@@ -651,9 +655,9 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
        return;
      }
      const stagingPath: string = installPathForGame(state, gameId);
-@@ -1314,7 +1322,33 @@ function onDeploySingleMod(api: IExtensionApi) {
- 
+@@ -1294,7 +1302,33 @@ function onDeploySingleMod(api: IExtensionApi) {
      const subdir = genSubDirFunc(game, getModType(mod.type));
+     let deployed = false;
      await withActivationLock(async () => {
 +      let deploymentPrepared = false;
        try {
@@ -685,7 +689,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
          const normalize = await getDeploymentNormalizeFunc(game, discovery.path, dataPath);
          const lastActivation = await loadActivation(
            api,
-@@ -1331,6 +1365,7 @@ function onDeploySingleMod(api: IExtensionApi) {
+@@ -1312,6 +1346,7 @@ function onDeploySingleMod(api: IExtensionApi) {
              profile !== undefined
                ? await doSortMods(api, profile, state.persistent.mods[gameId], VortexModId(mod.id))
                : [];
@@ -693,7 +697,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
            await activateSingleMod({
              method: activator,
              game,
-@@ -1343,6 +1378,7 @@ function onDeploySingleMod(api: IExtensionApi) {
+@@ -1324,6 +1359,7 @@ function onDeploySingleMod(api: IExtensionApi) {
              laterSources: laterStagingFolders(sorted, mod),
            });
          } else {
@@ -701,9 +705,9 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
            await activator.prepare(dataPath, false, lastActivation, normalize);
            await activator.deactivate(modPath, subdir(mod), mod.installationPath);
          }
-@@ -1358,11 +1394,12 @@ function onDeploySingleMod(api: IExtensionApi) {
-         );
+@@ -1340,11 +1376,12 @@ function onDeploySingleMod(api: IExtensionApi) {
          reportRecordedFailures(api, gameId);
+         deployed = true;
        } catch (unknownErr) {
 -        if (activator.cancel !== undefined) {
 +        if (deploymentPrepared && activator.cancel !== undefined) {
@@ -717,6 +721,7 @@ diff --git a/src/renderer/src/extensions/mod_management/index.ts b/src/renderer/
              title: "Deployment interrupted",
 diff --git a/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.test.ts b/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.test.ts
 new file mode 100644
+index 0000000..858b5ad
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.test.ts
 @@ -0,0 +1,100 @@
@@ -822,6 +827,7 @@ new file mode 100644
 +});
 diff --git a/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.ts b/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.ts
 new file mode 100644
+index 0000000..e4be6d3
 --- /dev/null
 +++ b/src/renderer/src/extensions/mod_management/util/validateDeploymentTargets.ts
 @@ -0,0 +1,64 @@
@@ -890,6 +896,7 @@ new file mode 100644
 +  );
 +}
 diff --git a/src/renderer/src/extensions/symlink_activator/index.ts b/src/renderer/src/extensions/symlink_activator/index.ts
+index 15b0c13..e6621d3 100644
 --- a/src/renderer/src/extensions/symlink_activator/index.ts
 +++ b/src/renderer/src/extensions/symlink_activator/index.ts
 @@ -9,6 +9,7 @@ import { UserCanceled } from "../../util/CustomErrors";

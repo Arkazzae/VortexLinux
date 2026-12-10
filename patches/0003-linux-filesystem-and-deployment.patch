@@ -1,5 +1,5 @@
 diff --git a/extensions/mod-dependency-manager/src/util/conflicts.ts b/extensions/mod-dependency-manager/src/util/conflicts.ts
-index 611c1d771..8c338f750 100644
+index ef9370e..3c844ed 100644
 --- a/extensions/mod-dependency-manager/src/util/conflicts.ts
 +++ b/extensions/mod-dependency-manager/src/util/conflicts.ts
 @@ -43,7 +43,13 @@ function toLookupInfo(mod: types.IMod): IModLookupInfo {
@@ -17,7 +17,7 @@ index 611c1d771..8c338f750 100644
      if (typeof mergeMods === "boolean") {
        if (ABSOLUTE_PATHS) {
          return mergeMods ? () => basePath : (mod: types.IMod) => path.join(basePath, mod.id);
-@@ -59,9 +65,9 @@ function makeGetRelPath(api: types.IExtensionApi, game: types.IGame) {
+@@ -62,9 +68,9 @@ function makeGetRelPath(api: types.IExtensionApi, game: types.IGame) {
    const discovery = state.settings.gameMode.discovered[game.id];
  
    const modPaths = game.getModPaths(discovery.path);
@@ -28,9 +28,9 @@ index 611c1d771..8c338f750 100644
 +    [modType: string]: (mod: types.IMod) => string | undefined;
 +  } = Object.keys(modPaths).reduce((prev, modTypeId) => {
      if (modTypeId === "") {
-       prev[modTypeId] = makeResolver(modPaths[modTypeId], game.mergeMods);
+       prev[modTypeId] = makeResolver(modPaths[modTypeId], gameMergeMods);
      } else {
-@@ -74,13 +80,13 @@ function makeGetRelPath(api: types.IExtensionApi, game: types.IGame) {
+@@ -77,13 +83,13 @@ function makeGetRelPath(api: types.IExtensionApi, game: types.IGame) {
      return prev;
    }, {});
  
@@ -46,7 +46,7 @@ index 611c1d771..8c338f750 100644
        }
        modTypeResolver[mod.type] = makeResolver(
          modType.getPath(game),
-@@ -110,6 +116,13 @@ function getAllFiles(
+@@ -113,6 +119,13 @@ function getAllFiles(
    return Promise.all(
      consideredMods.map((mod: types.IMod) => {
        const modPath = path.join(stagingPath, mod.installationPath);
@@ -60,7 +60,7 @@ index 611c1d771..8c338f750 100644
  
        return turbowalk(
          modPath,
-@@ -121,7 +134,7 @@ function getAllFiles(
+@@ -124,7 +137,7 @@ function getAllFiles(
                  if (activator !== undefined) {
                    relPath = activator.getDeployedPath(relPath);
                  }
@@ -70,10 +70,10 @@ index 611c1d771..8c338f750 100644
                  const relPathL = relPath.toLowerCase();
                  // when getDeployedPath actually renames the file it's possible to get multiple
 diff --git a/src/renderer/src/extensions/hardlink_activator/index.ts b/src/renderer/src/extensions/hardlink_activator/index.ts
-index 73c530dde..77589bedc 100644
+index ea7b084..9288f18 100644
 --- a/src/renderer/src/extensions/hardlink_activator/index.ts
 +++ b/src/renderer/src/extensions/hardlink_activator/index.ts
-@@ -14,6 +14,7 @@ import type { IState } from "../../types/IState";
+@@ -15,6 +15,7 @@ import type { IState } from "../../types/IState";
  import * as fs from "../../util/fs";
  import { getVolumePath } from "../../util/getVolumePath";
  import { installPathForGame } from "../../util/selectors";
@@ -81,7 +81,7 @@ index 73c530dde..77589bedc 100644
  import type { IDiscoveryResult } from "../gamemode_management/types/IDiscoveryResult";
  import { getGame } from "../gamemode_management/util/getGame";
  import LinkingDeployment from "../mod_management/LinkingDeployment";
-@@ -84,7 +85,10 @@ class DeploymentMethod extends LinkingDeployment {
+@@ -85,7 +86,10 @@ class DeploymentMethod extends LinkingDeployment {
      }
  
      try {
@@ -93,7 +93,7 @@ index 73c530dde..77589bedc 100644
      } catch {
        log("info", "hardlink deployment not supported due to lack of write access", {
          typeId,
-@@ -109,7 +113,7 @@ class DeploymentMethod extends LinkingDeployment {
+@@ -110,7 +114,7 @@ class DeploymentMethod extends LinkingDeployment {
      const installationPath = installPathForGame(state, gameId);
  
      try {
@@ -103,7 +103,7 @@ index 73c530dde..77589bedc 100644
          return {
            description: (t) => t("Works only if mods are installed on the same drive as the game."),
 diff --git a/src/renderer/src/extensions/mod_management/stagingDirectory.ts b/src/renderer/src/extensions/mod_management/stagingDirectory.ts
-index 21a7e5941..2aa51176a 100644
+index 21a7e59..2aa5117 100644
 --- a/src/renderer/src/extensions/mod_management/stagingDirectory.ts
 +++ b/src/renderer/src/extensions/mod_management/stagingDirectory.ts
 @@ -1,8 +1,7 @@
@@ -153,7 +153,7 @@ index 21a7e5941..2aa51176a 100644
      }
    }
 diff --git a/src/renderer/src/extensions/mod_management/util/deploy.ts b/src/renderer/src/extensions/mod_management/util/deploy.ts
-index 6a0002641..8bdbc6824 100644
+index 6a00026..8bdbc68 100644
 --- a/src/renderer/src/extensions/mod_management/util/deploy.ts
 +++ b/src/renderer/src/extensions/mod_management/util/deploy.ts
 @@ -193,6 +193,16 @@ export function purgeMods(
@@ -174,7 +174,7 @@ index 6a0002641..8bdbc6824 100644
            return purgeModsImpl(api, undefined, profile).catch((err: unknown) => {
              // If the user is unmanaging the game and the purge was unable to find any
 diff --git a/src/renderer/src/extensions/move_activator/index.ts b/src/renderer/src/extensions/move_activator/index.ts
-index 6a1c1bd9b..ee710adad 100644
+index e4b6f24..6935fa2 100644
 --- a/src/renderer/src/extensions/move_activator/index.ts
 +++ b/src/renderer/src/extensions/move_activator/index.ts
 @@ -13,6 +13,7 @@ import { UserCanceled } from "../../util/CustomErrors";
@@ -185,7 +185,7 @@ index 6a1c1bd9b..ee710adad 100644
  import type { IDiscoveryResult } from "../gamemode_management/types/IDiscoveryResult";
  import { getGame } from "../gamemode_management/util/getGame";
  import type { IDeployment } from "../mod_management/LinkingDeployment";
-@@ -86,7 +87,9 @@ class DeploymentMethod extends LinkingDeployment {
+@@ -89,7 +90,9 @@ class DeploymentMethod extends LinkingDeployment {
      }
  
      try {
@@ -196,7 +196,7 @@ index 6a1c1bd9b..ee710adad 100644
      } catch (err) {
        log("info", "move deployment not supported due to lack of write access", {
          typeId,
-@@ -109,7 +112,7 @@ class DeploymentMethod extends LinkingDeployment {
+@@ -112,7 +115,7 @@ class DeploymentMethod extends LinkingDeployment {
      }
  
      try {
@@ -206,7 +206,7 @@ index 6a1c1bd9b..ee710adad 100644
  
          return {
 diff --git a/src/renderer/src/util/transferPath.ts b/src/renderer/src/util/transferPath.ts
-index dea986c24..20e2601dd 100644
+index dea986c..20e2601 100644
 --- a/src/renderer/src/util/transferPath.ts
 +++ b/src/renderer/src/util/transferPath.ts
 @@ -1,7 +1,7 @@
@@ -233,7 +233,7 @@ index dea986c24..20e2601dd 100644
      return PromiseBB.reject(err);
 diff --git a/src/renderer/src/util/volume.test.ts b/src/renderer/src/util/volume.test.ts
 new file mode 100644
-index 000000000..5a885f327
+index 0000000..5a885f3
 --- /dev/null
 +++ b/src/renderer/src/util/volume.test.ts
 @@ -0,0 +1,51 @@
@@ -290,7 +290,7 @@ index 000000000..5a885f327
 +});
 diff --git a/src/renderer/src/util/volume.ts b/src/renderer/src/util/volume.ts
 new file mode 100644
-index 000000000..f04ed7b8d
+index 0000000..f04ed7b
 --- /dev/null
 +++ b/src/renderer/src/util/volume.ts
 @@ -0,0 +1,54 @@
