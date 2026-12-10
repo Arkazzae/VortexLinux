@@ -630,8 +630,11 @@ jobs:
             gh release upload "$RELEASE_TAG" "${assets[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --clobber
+            # gh creates a release with assets as a draft and publishes it after the
+            # uploads; a run interrupted in between leaves the draft behind.
             gh release edit "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
+              --draft=false \
               --title "Vortex for Linux ${PACKAGE_REVISION}" \
               --notes-file release-notes.md \
               --latest
