@@ -4,8 +4,8 @@
 Notes for pending changes go under ``## Unreleased``. Every release has a
 ``## <package revision> - <date>`` section below it, newest first. ``release``
 moves the pending notes into the section for a package revision, ``notes``
-prints a section for the GitHub release body, and ``add-upstream-update``
-writes the section for an automatic Vortex update.
+prints a section for the GitHub release body with its wrapped lines joined, and
+``add-upstream-update`` writes the section for an automatic Vortex update.
 """
 
 import argparse
@@ -20,6 +20,9 @@ DEFAULT_PATH = REPOSITORY_ROOT / 'CHANGELOG.md'
 REVISION_PATTERN = r'\d+(?:\.\d+){1,3}-\d+'
 HEADING = re.compile(rf'^## (?P<revision>{REVISION_PATTERN})(?: - (?P<date>\d{{4}}-\d{{2}}-\d{{2}}))?\s*$')
 UNRELEASED = re.compile(r'^## Unreleased\s*$')
+# A line that begins a Markdown block of its own: a list item, heading, quote,
+# table row or code fence.
+BLOCK_START = re.compile(r'\s*(?:[-*+] |\d+[.)] |#{1,6} |>|\||```|~~~)')
 
 
 class ChangelogError(Exception):
@@ -51,6 +54,34 @@ def release_notes(text, revision):
                 raise ChangelogError(f'The CHANGELOG.md section for {revision} is empty')
             return body
     raise ChangelogError(f'CHANGELOG.md has no "## {revision}" section')
+
+
+def flowed(body):
+    """Join the lines of every wrapped paragraph and list item.
+
+    GitHub shows each line break of a release body, so notes wrapped for
+    CHANGELOG.md would end their lines mid-sentence there. Code blocks keep
+    their lines.
+    """
+    lines = []
+    in_code = False
+    for line in body.splitlines():
+        fence = line.lstrip().startswith(('```', '~~~'))
+        if fence:
+            in_code = not in_code
+        previous = lines[-1] if lines else ''
+        if (
+            not in_code and not fence
+            and line.strip() and not BLOCK_START.match(line)
+            and previous.strip()
+            and not previous.lstrip().startswith(('#', '|', '```', '~~~'))
+            # Two trailing spaces or a backslash ask for the line break.
+            and not previous.endswith(('  ', '\\'))
+        ):
+            lines[-1] = f'{previous} {line.strip()}'
+        else:
+            lines.append(line)
+    return '\n'.join(lines)
 
 
 def _unreleased_span(lines):
@@ -164,7 +195,7 @@ def main(argv=None):
     text = args.path.read_text(encoding='utf-8')
     try:
         if args.command == 'notes':
-            print(release_notes(text, args.revision))
+            print(flowed(release_notes(text, args.revision)))
             return 0
         if args.command == 'release':
             updated = release(text, args.revision, args.date)

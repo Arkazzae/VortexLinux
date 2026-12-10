@@ -140,6 +140,65 @@ class UpstreamUpdateTest(unittest.TestCase):
             CHANGELOG.add_upstream_update(SAMPLE, 'v2.8.3', '2.8.3', COMMIT, '2026-10-20')
 
 
+class FlowedTest(unittest.TestCase):
+    def test_joins_wrapped_items_and_paragraphs(self):
+        body = (
+            '- Vortex now says when it does not know the prefix, or only\n'
+            '  falls back to the default one. (#42)\n'
+            '- A short item.\n'
+            '\n'
+            'A paragraph that is\n'
+            'wrapped as well.'
+        )
+        self.assertEqual(
+            CHANGELOG.flowed(body),
+            '- Vortex now says when it does not know the prefix, or only falls back to the'
+            ' default one. (#42)\n'
+            '- A short item.\n'
+            '\n'
+            'A paragraph that is wrapped as well.',
+        )
+
+    def test_keeps_code_blocks_nested_items_and_requested_breaks(self):
+        body = (
+            '- Run this after the update:\n'
+            '\n'
+            '```sh\n'
+            'first command\n'
+            'second command\n'
+            '```\n'
+            'Text after the block.\n'
+            '\n'
+            '- A parent item\n'
+            '  - with a nested item that is\n'
+            '    wrapped\n'
+            '\n'
+            'First line  \n'
+            'second line'
+        )
+        self.assertEqual(
+            CHANGELOG.flowed(body),
+            '- Run this after the update:\n'
+            '\n'
+            '```sh\n'
+            'first command\n'
+            'second command\n'
+            '```\n'
+            'Text after the block.\n'
+            '\n'
+            '- A parent item\n'
+            '  - with a nested item that is wrapped\n'
+            '\n'
+            'First line  \n'
+            'second line',
+        )
+
+    def test_repository_changelog_keeps_every_word(self):
+        text = (REPOSITORY_ROOT / 'CHANGELOG.md').read_text()
+        for revision, _date, body in CHANGELOG.sections(text):
+            self.assertEqual(CHANGELOG.flowed(body).split(), body.split(), revision)
+
+
 class CommandLineTest(unittest.TestCase):
     def run_script(self, *arguments):
         return subprocess.run(
@@ -185,6 +244,13 @@ class CommandLineTest(unittest.TestCase):
             result = self.run_script('--path', str(path), 'notes', '9.9.9-9')
             self.assertEqual(result.returncode, 1)
             self.assertIn('no "## 9.9.9-9" section', result.stderr)
+
+    def test_notes_are_printed_without_the_changelog_line_wrapping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'CHANGELOG.md'
+            path.write_text('## 2.9.0-1 - 2026-11-01\n\n- A note that is wrapped\n  in the changelog.\n')
+            result = self.run_script('--path', str(path), 'notes', '2.9.0-1')
+            self.assertEqual(result.stdout, '- A note that is wrapped in the changelog.\n')
 
 
 if __name__ == '__main__':
