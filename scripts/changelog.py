@@ -32,7 +32,7 @@ def sections(text):
     body = []
     for line in text.splitlines():
         match = HEADING.match(line)
-        if match or line.startswith('## ') or line.startswith('# '):
+        if line.startswith('## '):
             if revision is not None:
                 yield revision, date, '\n'.join(body).strip()
             revision = match.group('revision') if match else None

@@ -53,6 +53,12 @@ class ReleaseNotesTest(unittest.TestCase):
         with self.assertRaisesRegex(CHANGELOG.ChangelogError, 'empty'):
             CHANGELOG.release_notes('## 2.9.0-1 - 2026-11-01\n\n## 2.8.2-3\n\n- x\n', '2.9.0-1')
 
+    def test_keeps_a_note_line_that_starts_like_a_top_level_heading(self):
+        notes = '- Set it before starting Vortex:\n\n```\n# in ~/.profile\nexport EXAMPLE=1\n```'
+        text = SAMPLE.replace('- Pending change.', notes)
+        released = CHANGELOG.release(text, '2.9.0-1', '2026-11-01')
+        self.assertEqual(CHANGELOG.release_notes(released, '2.9.0-1'), notes)
+
     def test_repository_changelog_covers_the_pinned_revision(self):
         pkgbuild = (REPOSITORY_ROOT / 'PKGBUILD').read_text()
         version = next(l.split('=', 1)[1] for l in pkgbuild.splitlines() if l.startswith('pkgver='))
