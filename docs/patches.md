@@ -126,9 +126,9 @@ Launching Steam games directly via Proton bypassed Steam's compatibility tool, l
 
 ### [0021 — Game tool runners and Proton resolution](../patches/0021-linux-game-tool-runners.patch)
 
-Upstream's Proton tool runner only worked from `StarterInfo`, failed across multiple Steam libraries, sorted Proton versions lexicographically (`9` > `19`), and stripped double quotes from tool arguments on Linux. Rewrites `linux/proton.ts` (multi-library and `compatibilitytools.d` scanning, `compatibilitytool.vdf` manifests, default `"0"` fallback, numeric sorting, no silent substitution) and adds `linux/gameTools.ts` (`registerGameToolRunner`, `resolveGameTool`) called from `ExtensionManager.ts` (`runExecutable`) with intact Linux argument quoting.
+Upstream's Proton tool runner only worked from `StarterInfo`, failed across multiple Steam libraries, sorted Proton versions lexicographically (`9` > `19`), and stripped double quotes from tool arguments on Linux. Rewrites `linux/proton.ts` (multi-library and `compatibilitytools.d` scanning, `compatibilitytool.vdf` manifests, default `"0"` fallback, numeric sorting, no silent substitution) and adds `linux/gameTools.ts` (`registerGameToolRunner`, `resolveGameTool`) called from `ExtensionManager.ts` (`runExecutable`) with intact Linux argument quoting. `gameToolEnvironment` gives a tool handed to Proton, Wine, or a launcher the same environment cleanup as `0008`, so it does not inherit Linux `APPDATA` or `DOTNET_ROOT`.
 
-*Depends on:* `0019`.
+*Depends on:* `0008`, `0019`.
 
 ### [0022 — Heroic Games Launcher stores](../patches/0022-linux-heroic-stores.patch)
 
