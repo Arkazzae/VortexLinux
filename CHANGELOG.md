@@ -13,6 +13,9 @@ publishes a new Vortex version, taking any pending notes with it.
 - Update to Vortex 2.12.0.
 - Keep version detection for native .NET games, the staging folder default and
   deployment manifests kept in a Wine prefix working with the new upstream code.
+- Settings no longer fail to open for a game its launcher has in more than one
+  Wine prefix, such as a game added to two bottles in Bottles. The Wine page,
+  where you choose the prefix, stays available.
 
 ## 2.11.0-3 - 2026-12-07
 

@@ -305,16 +305,22 @@ index 0000000..1dc6ebb
 +  );
 +}
 diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
-index bbccc88..8293a44 100644
+index bbccc88..3d7d60d 100644
 --- a/src/renderer/src/util/compatibilityPaths.ts
 +++ b/src/renderer/src/util/compatibilityPaths.ts
-@@ -91,6 +91,17 @@ function resolveGamePrefix(game: CompatibilityGame): string | null | undefined {
+@@ -91,6 +91,23 @@ function resolveGamePrefix(game: CompatibilityGame): string | null | undefined {
    return undefined;
  }
  
 +/** Whether the game runs in Wine at all, so it has a prefix to show and change. */
 +export function usesWinePrefix(game = gameProvider?.()): boolean {
-+  return process.platform === "linux" && game !== undefined && selectedGamePrefix(game) !== null;
++  if (process.platform !== "linux" || game === undefined) return false;
++  try {
++    return selectedGamePrefix(game) !== null;
++  } catch {
++    // The launcher couldn't name one prefix. The user settles that on this page, so it stays.
++    return true;
++  }
 +}
 +
 +/** The prefix Vortex finds for a game on its own, whatever the user chose instead. */
@@ -328,10 +334,10 @@ index bbccc88..8293a44 100644
   * everything: $WINEPREFIX, or ~/.wine when that isn't set.
 diff --git a/src/renderer/src/util/linux/winePrefixSetting.test.ts b/src/renderer/src/util/linux/winePrefixSetting.test.ts
 new file mode 100644
-index 0000000..5c9dbe4
+index 0000000..379f79a
 --- /dev/null
 +++ b/src/renderer/src/util/linux/winePrefixSetting.test.ts
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,201 @@
 +import * as fs from "node:fs";
 +import * as os from "node:os";
 +import * as path from "node:path";
@@ -469,6 +475,13 @@ index 0000000..5c9dbe4
 +    fs.mkdirSync(native);
 +    fs.writeFileSync(path.join(native, "run.sh"), "#!/bin/sh\n");
 +    expect(usesWinePrefix({ path: native, executable: "run.sh" })).toBe(false);
++  });
++
++  it("keeps the setting reachable when a launcher can't settle on one prefix", () => {
++    registerCompatibilityStore("undecided-launcher", () => {
++      throw new Error("Several bottles contain this game. Set WINEPREFIX for it explicitly.");
++    });
++    expect(usesWinePrefix({ ...windowsGame(), store: "undecided-launcher" })).toBe(true);
 +  });
 +
 +  it("keeps the setting reachable after a prefix was chosen", () => {
