@@ -10,6 +10,8 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+## 2.12.0-1 - 2026-12-10
+
 - Update to Vortex 2.12.0.
 - Keep version detection for native .NET games, the staging folder default and
   deployment manifests kept in a Wine prefix working with the new upstream code.
