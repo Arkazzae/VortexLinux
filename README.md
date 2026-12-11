@@ -108,6 +108,10 @@ A few environment variables help when Vortex can't find something:
 | `BOTTLES_CLI_BINARY` | `bottles-cli` isn't on `PATH` |
 | `VORTEX_COMPAT_PREFIXES` | you want more prefixes searched when no game is selected (colon-separated). If several match, Vortex says so instead of guessing. |
 
+### Window problems on Wayland
+
+In a Wayland session Vortex runs as a native Wayland app. If its window misbehaves there, start it with `VORTEX_OZONE_PLATFORM=x11 vortex` to run it through XWayland instead, and please report what you saw.
+
 ### Lutris and Bottles (experimental)
 
 Both are new and lightly tested, so please report what breaks.

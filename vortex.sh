@@ -25,9 +25,11 @@ case "${1-}" in
   nxm://*) set -- --download "$@" ;;
 esac
 
-case "${VORTEX_OZONE_PLATFORM:-x11}" in
-  auto) ;;
-  *) set -- "--ozone-platform=${VORTEX_OZONE_PLATFORM:-x11}" --disable-vulkan "$@" ;;
+# Electron uses native Wayland in a Wayland session and X11 everywhere else.
+# VORTEX_OZONE_PLATFORM=x11 runs Vortex through XWayland instead.
+case "${VORTEX_OZONE_PLATFORM:-auto}" in
+  auto) set -- --disable-vulkan "$@" ;;
+  *) set -- "--ozone-platform=$VORTEX_OZONE_PLATFORM" --disable-vulkan "$@" ;;
 esac
 
 exec /opt/Vortex/vortex "$@"
