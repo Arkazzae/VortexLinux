@@ -489,12 +489,13 @@ index 0000000..e1cef2a
 +  };
 +}
 diff --git a/src/renderer/src/util/linux/proton.ts b/src/renderer/src/util/linux/proton.ts
-index d6fe193..21a12c0 100644
+index d6fe193..cd1fad1 100644
 --- a/src/renderer/src/util/linux/proton.ts
 +++ b/src/renderer/src/util/linux/proton.ts
-@@ -1,9 +1,9 @@
+@@ -1,9 +1,10 @@
 -import * as path from "path";
 +import * as fs from "node:fs";
++import * as os from "node:os";
 +import * as path from "node:path";
  
  import { parse } from "simple-vdf";
@@ -505,7 +506,7 @@ index d6fe193..21a12c0 100644
  
  export interface IProtonInfo {
    usesProton: boolean;
-@@ -11,226 +11,121 @@ export interface IProtonInfo {
+@@ -11,226 +12,121 @@ export interface IProtonInfo {
    protonPath?: string;
  }
  
@@ -549,7 +550,7 @@ index d6fe193..21a12c0 100644
    appId: string,
  ): Promise<string | undefined> {
 -  const configPath = path.join(steamPath, "config", "config.vdf");
--  try {
+   try {
 -    const configData = await fs.readFileAsync(configPath, "utf8");
 -    const config = parse(configData.toString()) as any;
 -    const mapping = config?.InstallConfigStore?.Software?.Valve?.Steam?.CompatToolMapping;
@@ -564,7 +565,7 @@ index d6fe193..21a12c0 100644
 - * Check if a path exists asynchronously
 - */
 -async function pathExists(filePath: string): Promise<boolean> {
-   try {
+-  try {
 -    await fs.statAsync(filePath);
 -    return true;
 +    let config: any = parse(fs.readFileSync(path.join(steamPath, "config", "config.vdf"), "utf8"));
@@ -804,9 +805,28 @@ index d6fe193..21a12c0 100644
  export function buildProtonEnvironment(
    compatDataPath: string,
    steamPath: string,
-@@ -248,17 +143,10 @@ export function buildProtonEnvironment(
+@@ -240,25 +136,87 @@ export function buildProtonEnvironment(
+     path.join(steamPath, "ubuntu12_32", "gameoverlayrenderer.so"),
+     path.join(steamPath, "ubuntu12_64", "gameoverlayrenderer.so"),
+   ];
+-  return {
++  const environment: Record<string, string> = {
+     ...existingEnv,
+     STEAM_COMPAT_DATA_PATH: compatDataPath,
+     STEAM_COMPAT_CLIENT_INSTALL_PATH: steamPath,
+     WINEPREFIX: getWinePrefixPath(compatDataPath),
      LD_PRELOAD: preloads.join(":"),
    };
++  const home = existingEnv?.HOME === undefined ? steamClientHome(steamPath) : undefined;
++  if (home !== undefined) {
++    environment.HOME = home;
++    // X11 looks for its cookie in HOME unless told otherwise.
++    const cookie = path.join(os.homedir(), ".Xauthority");
++    if (!process.env.XAUTHORITY && !environment.XAUTHORITY && fs.existsSync(cookie)) {
++      environment.XAUTHORITY = cookie;
++    }
++  }
++  return environment;
  }
 -
 -/**
@@ -820,9 +840,215 @@ index d6fe193..21a12c0 100644
 -  return {
 -    executable: path.join(protonPath, "proton"),
 -    args: ["run", exePath, ...args],
--  };
 +  return { executable: path.join(protonPath, "proton"), args: ["run", exePath, ...args] };
++}
++
++function steamClientLibrary(home: string): string | undefined {
++  try {
++    return fs.realpathSync(path.join(home, ".steam", "sdk64", "steamclient.so"));
++  } catch {
++    return undefined;
++  }
++}
++
++/**
++ * The home Proton has to start in to find Steam's client library. Proton's steam.exe only
++ * looks in $HOME/.steam/sdk64 and stops on an assertion without it. Flatpak and Snap Steam
++ * keep that folder in their own home, which is only HOME inside their sandbox (#50).
++ * Returns undefined when the user's home will do.
++ */
++export function steamClientHome(steamPath: string): string | undefined {
++  const home = os.homedir();
++  let root: string;
++  try {
++    root = fs.realpathSync(steamPath);
++  } catch {
++    return undefined;
++  }
++  const belongs = (candidate: string): boolean => {
++    const library = steamClientLibrary(candidate);
++    return library !== undefined && library.startsWith(root + path.sep);
+   };
++  if (belongs(home)) return undefined;
++  for (const start of new Set([path.resolve(steamPath), root])) {
++    for (let candidate = path.dirname(start); candidate !== path.dirname(candidate); ) {
++      if (belongs(candidate)) return candidate;
++      candidate = path.dirname(candidate);
++    }
++  }
++  if (steamClientLibrary(home) !== undefined) return undefined;
++  if (!fs.existsSync(path.join(root, "linux64", "steamclient.so"))) return undefined;
++  // Links Steam made inside its sandbox can point at paths only valid there.
++  const generated = path.join(
++    process.env.XDG_CACHE_HOME || path.join(home, ".cache"),
++    "Vortex",
++    "steam-home",
++  );
++  fs.mkdirSync(path.join(generated, ".steam"), { recursive: true });
++  for (const [name, target] of [
++    ["sdk32", "linux32"],
++    ["sdk64", "linux64"],
++  ]) {
++    const link = path.join(generated, ".steam", name);
++    const wanted = path.join(root, target);
++    try {
++      if (fs.readlinkSync(link) === wanted) continue;
++      fs.rmSync(link, { force: true });
++    } catch {
++      /* No link yet. */
++    }
++    fs.symlinkSync(wanted, link);
++  }
++  return generated;
  }
+diff --git a/src/renderer/src/util/linux/steamClientHome.test.ts b/src/renderer/src/util/linux/steamClientHome.test.ts
+new file mode 100644
+index 0000000..66f5069
+--- /dev/null
++++ b/src/renderer/src/util/linux/steamClientHome.test.ts
+@@ -0,0 +1,142 @@
++import { execFile } from "node:child_process";
++import * as fs from "node:fs";
++import * as os from "node:os";
++import * as path from "node:path";
++import { promisify } from "node:util";
++
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++import { resetCompatibilityPathCache } from "../compatibilityPaths";
++import { gameToolEnvironment, resolveGameTool } from "./gameTools";
++
++vi.mock("node:os", async (original) => ({ ...(await original<typeof os>()), homedir: vi.fn() }));
++
++function vdf(value: Record<string, any>): string {
++  return Object.entries(value)
++    .map(([key, item]) =>
++      typeof item === "object" ? `"${key}"\n{\n${vdf(item)}}\n` : `"${key}" "${item}"\n`,
++    )
++    .join("");
++}
++
++// Proton's steam.exe loads $HOME/.steam/sdk64/steamclient.so, so the home a tool starts in
++// has to lead to the client library of the Steam that owns the game (#50).
++describe.runIf(process.platform === "linux")("Steam client home for Proton tools", () => {
++  let root: string;
++  let library: string;
++  let gamePath: string;
++  function write(file: string, text: string): void {
++    fs.mkdirSync(path.dirname(file), { recursive: true });
++    fs.writeFileSync(file, text);
++  }
++  function installSteam(steam: string): void {
++    write(path.join(steam, "linux64/steamclient.so"), "");
++    write(path.join(steam, "linux32/steamclient.so"), "");
++    write(
++      path.join(steam, "steamapps/libraryfolders.vdf"),
++      vdf({ libraryfolders: { 1: { path: library } } }),
++    );
++    write(
++      path.join(steam, "config/config.vdf"),
++      vdf({
++        InstallConfigStore: {
++          Software: { Valve: { Steam: { CompatToolMapping: { 0: { name: "proton_10" } } } } },
++        },
++      }),
++    );
++  }
++  function linkClient(home: string, target: string): void {
++    fs.mkdirSync(path.join(home, ".steam"), { recursive: true });
++    fs.symlinkSync(target, path.join(home, ".steam/sdk64"));
++  }
++  async function startTool(env?: Record<string, string>) {
++    const tool = await resolveGameTool(
++      "/tools/Editor.exe",
++      [],
++      { env },
++      { path: gamePath, store: "steam" },
++    );
++    const environment = gameToolEnvironment("/tools/Editor.exe", tool, { ...process.env });
++    const { stdout } = await promisify(execFile)(tool.executable, tool.args, {
++      env: environment,
++    });
++    return { tool, started: JSON.parse(stdout) as { home?: string; xauthority?: string } };
++  }
++  beforeEach(() => {
++    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vortex-steam-home-test-")));
++    vi.mocked(os.homedir).mockReturnValue(root);
++    vi.stubEnv("XDG_DATA_HOME", path.join(root, ".local/share"));
++    vi.stubEnv("XDG_CACHE_HOME", path.join(root, ".cache"));
++    vi.stubEnv("XAUTHORITY", undefined);
++    library = path.join(root, "Library");
++    gamePath = path.join(library, "steamapps/common/Game");
++    fs.mkdirSync(path.join(library, "steamapps/compatdata/42/pfx/drive_c"), { recursive: true });
++    fs.mkdirSync(gamePath, { recursive: true });
++    write(
++      path.join(library, "steamapps/appmanifest_42.acf"),
++      vdf({ AppState: { appid: "42", installdir: "Game" } }),
++    );
++    const proton = path.join(library, "steamapps/common/Proton 10.0/proton");
++    write(
++      proton,
++      `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({home:process.env.HOME,xauthority:process.env.XAUTHORITY}));`,
++    );
++    fs.chmodSync(proton, 0o755);
++  });
++  afterEach(() => {
++    resetCompatibilityPathCache();
++    vi.unstubAllEnvs();
++    vi.restoreAllMocks();
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++
++  it("leaves HOME alone for a Steam whose client library the user's home leads to", async () => {
++    const steam = path.join(root, ".local/share/Steam");
++    installSteam(steam);
++    linkClient(root, path.join(steam, "linux64"));
++    const { tool, started } = await startTool();
++    expect(tool.options.env.HOME).toBeUndefined();
++    expect(started.home).toBe(process.env.HOME);
++  });
++
++  it.each([
++    ["Flatpak", ".var/app/com.valvesoftware.Steam"],
++    ["Snap", "snap/steam/common"],
++  ])("starts a tool of %s Steam in the home Steam itself runs in", async (_, sandbox) => {
++    const home = path.join(root, sandbox);
++    const steam = path.join(home, ".local/share/Steam");
++    installSteam(steam);
++    linkClient(home, path.join(steam, "linux64"));
++    write(path.join(root, ".Xauthority"), "");
++    const { started } = await startTool();
++    expect(started).toEqual({ home, xauthority: path.join(root, ".Xauthority") });
++  });
++
++  it("links the client library when Steam's own links only work inside its sandbox", async () => {
++    const home = path.join(root, ".var/app/com.valvesoftware.Steam");
++    const steam = path.join(home, ".local/share/Steam");
++    installSteam(steam);
++    // Inside the sandbox Steam's home is the user's home, so its links name that path.
++    linkClient(home, path.join(root, ".local/share/Steam/linux64"));
++    vi.stubEnv("XAUTHORITY", "/run/user/1000/xauth_test");
++    const { started } = await startTool();
++    expect(started.home).toBe(path.join(root, ".cache/Vortex/steam-home"));
++    expect(started.xauthority).toBe("/run/user/1000/xauth_test");
++    expect(fs.realpathSync(path.join(started.home, ".steam/sdk64/steamclient.so"))).toBe(
++      path.join(steam, "linux64/steamclient.so"),
++    );
++    expect(fs.readlinkSync(path.join(started.home, ".steam/sdk32"))).toBe(
++      path.join(steam, "linux32"),
++    );
++    await startTool();
++  });
++
++  it("keeps a HOME set for the tool", async () => {
++    const home = path.join(root, ".var/app/com.valvesoftware.Steam");
++    const steam = path.join(home, ".local/share/Steam");
++    installSteam(steam);
++    linkClient(home, path.join(steam, "linux64"));
++    const { started } = await startTool({ HOME: path.join(root, "tool home") });
++    expect(started.home).toBe(path.join(root, "tool home"));
++  });
++});
 diff --git a/src/renderer/src/util/linux/steamPaths.ts b/src/renderer/src/util/linux/steamPaths.ts
 index 0aea742..dd42a48 100644
 --- a/src/renderer/src/util/linux/steamPaths.ts

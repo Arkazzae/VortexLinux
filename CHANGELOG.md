@@ -10,6 +10,14 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Windows tools of a Steam game now start when Steam is installed from Flatpak
+  or Snap. Proton stopped them with an "Assertion failed!" message from
+  steam.exe, because it looks for Steam's files in your home folder and those
+  installs keep them elsewhere. (#50)
+- Vortex now runs as a native Wayland app in a Wayland session. On COSMIC a
+  maximized window no longer reaches past the right and bottom edges of the
+  screen. `VORTEX_OZONE_PLATFORM=x11` brings back the previous XWayland mode.
+
 ## 2.12.0-1 - 2026-12-10
 
 - Update to Vortex 2.12.0.
