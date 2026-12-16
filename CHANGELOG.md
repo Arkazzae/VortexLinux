@@ -10,6 +10,11 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Windows tools of a Steam game now start when Steam is installed from Flatpak
+  or Snap. Proton stopped them with an "Assertion failed!" message from
+  steam.exe, because it looks for Steam's files in your home folder and those
+  installs keep them elsewhere. (#50)
+
 ## 2.12.0-1 - 2026-12-10
 
 - Update to Vortex 2.12.0.
