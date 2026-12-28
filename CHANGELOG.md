@@ -10,6 +10,11 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- The Mods table **Version → Multiple versions installed** filter now uses
+  `ModList`'s file-level `groupedMods` instead of counting only by `modId`, so
+  single-version addons sharing a Nexus mod page no longer show up under that
+  filter.
+
 ## 2.12.0-2 - 2026-12-16
 
 - Windows tools of a Steam game now start when Steam is installed from Flatpak
