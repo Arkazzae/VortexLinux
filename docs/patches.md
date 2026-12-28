@@ -1,6 +1,6 @@
 # Linux Patches
 
-Vortex for Linux carries 43 patches in [`patches/`](../patches/) on top of upstream Vortex (pinned at `2.12.0` in [`PKGBUILD`](../PKGBUILD)). They are applied in order with `patch -Np1` from `_patches` in `PKGBUILD`. Numbers stay fixed when a patch is retired or folded into another, which is why `0014` is absent.
+Vortex for Linux carries 44 patches in [`patches/`](../patches/) on top of upstream Vortex (pinned at `2.12.0` in [`PKGBUILD`](../PKGBUILD)). They are applied in order with `patch -Np1` from `_patches` in `PKGBUILD`. Numbers stay fixed when a patch is retired or folded into another, which is why `0014` is absent.
 
 Older releases in [`recipes/1.16.9/`](../recipes/1.16.9/) and [`recipes/2.6.2/`](../recipes/2.6.2/) keep their own frozen `patches/` snapshots and are not listed here.
 
@@ -13,6 +13,7 @@ Older releases in [`recipes/1.16.9/`](../recipes/1.16.9/) and [`recipes/2.6.2/`]
 | [Gamebryo and LOOT](#gamebryo-and-loot) | 4 | BSA/BA2 archives, native `libloot`, plugins, saves |
 | [Extensions and downloads](#extensions-and-downloads) | 3 | Missing-dependency filtering, download recovery, symlinked roots |
 | [Build, packaging, and desktop](#build-packaging-and-desktop) | 4 | Native rebuilds, container self-test, update checks, AppImage `nxm://` |
+| [Upstream bug fixes](#upstream-bug-fixes) | 1 | Vortex bugs that aren't specific to Linux |
 
 ---
 
@@ -294,3 +295,12 @@ Upstream's Windows auto-updater cannot update Linux packages or AppImages. Disab
 
 AppImages do not install a system `.desktop` file and mount at a different `/tmp/.mount_*` path on every run, breaking `nxm://` handler registration. Updates `util/protocolRegistration/linux/nxm.ts` to detect `process.env.APPIMAGE` (outside Flatpak) and write a `NoDisplay=true` desktop entry plus wrapper script (`unset LD_LIBRARY_PATH`, `unset LD_PRELOAD`, `exec "<appImage>" "$@"`) that updates if the AppImage is moved.
 
+---
+
+## Upstream bug fixes
+
+Bugs in Vortex itself that show up on every platform. They wait here until upstream fixes them, and new ones go into the same patch.
+
+### [0045 — Upstream bug fixes](../patches/0045-upstream-bug-fixes.patch)
+
+The Mods table's *Multiple versions installed* filter counted installed mods by Nexus mod id, so separate files of one mod page, such as a main file and an optional addon, matched although each had a single version (#52). `VersionFilter` now groups the installed mods with `groupMods` (`groupBy: "file"`), the matching the Mods table uses for its version dropdown: same mod id and the same `logicalFileName` without the version, or the same `newestFileId`. With `multipleEnabled: true` two enabled versions of one file still count, although the table shows them as separate rows. Mods with neither a file name nor a newest file id no longer count as versions of each other, as in the table, and the table's other limits (for example, its grouping depends on the order of the mods) apply to the filter in the same way.

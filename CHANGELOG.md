@@ -10,10 +10,9 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
-- The Mods table **Version → Multiple versions installed** filter now uses
-  `ModList`'s file-level `groupedMods` instead of counting only by `modId`, so
-  single-version addons sharing a Nexus mod page no longer show up under that
-  filter.
+- The Mods page's *Multiple versions installed* filter now shows only mods that
+  have more than one version installed. It also listed every separate file of a
+  mod page, such as an optional addon next to the main file. (#52)
 
 ## 2.12.0-2 - 2026-12-16
 

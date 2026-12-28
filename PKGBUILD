@@ -145,7 +145,7 @@ _patches=(
   '0042-linux-wine-prefix-setting.patch'
   '0043-linux-steam-prefix-any-library.patch'
   '0044-linux-gamebryo-save-directories.patch'
-  '0045-multi-version-filter-group-by-file.patch'
+  '0045-upstream-bug-fixes.patch'
 )
 
 source=(
