@@ -11,6 +11,10 @@ unset PREBUILDS_ONLY
 export DOTNET_ROOT="$APPDIR/usr/lib/dotnet"
 export DOTNET_ROOT_X64="$DOTNET_ROOT"
 export PATH="$DOTNET_ROOT:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+# After a restart from within Vortex this still names the previous mount.
+case "${VORTEX_DOTNET_WIN_ROOT-}" in
+  */.mount_*/opt/Vortex/dotnet-win-x64) unset VORTEX_DOTNET_WIN_ROOT ;;
+esac
 export VORTEX_DOTNET_WIN_ROOT="${VORTEX_DOTNET_WIN_ROOT:-$APPDIR/opt/Vortex/dotnet-win-x64}"
 export VORTEX_WINEPREFIX="${VORTEX_WINEPREFIX:-${XDG_DATA_HOME:-$HOME/.local/share}/vortex-linux/wineprefix}"
 export DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-Major}"

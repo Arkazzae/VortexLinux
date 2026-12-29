@@ -292,7 +292,9 @@ Adds `util/linuxSelfTest.ts` (`runLinuxSelfTest`) exercising prefix INI read/wri
 
 Upstream's Windows auto-updater cannot update Linux packages or AppImages. Disables the Windows auto-updater on Linux in `src/main/src/extensions/updater.ts`, and adds `linuxBuild.ts` (stamped with `LINUX_PACKAGE_VERSION` by `PKGBUILD`) and `linuxRelease.ts` to check `Arkazzae/VortexLinux` GitHub releases and render Linux update settings in `SettingsUpdate.tsx`.
 
-### [0036 — AppImage `nxm://` protocol registration](../patches/0036-linux-appimage-nxm-links.patch)
+### [0036 — AppImage `nxm://` protocol registration and restart](../patches/0036-linux-appimage-nxm-links.patch)
 
 AppImages do not install a system `.desktop` file and mount at a different `/tmp/.mount_*` path on every run, breaking `nxm://` handler registration. Updates `util/protocolRegistration/linux/nxm.ts` to detect `process.env.APPIMAGE` (outside Flatpak) and write a `NoDisplay=true` desktop entry plus wrapper script (`unset LD_LIBRARY_PATH`, `unset LD_PRELOAD`, `exec "<appImage>" "$@"`) that updates if the AppImage is moved.
+
+For the same reason Electron's `app.relaunch()` had no executable left to start once Vortex quit. `relaunch()` in `src/main/src/cli.ts` now starts the AppImage file itself.
 
