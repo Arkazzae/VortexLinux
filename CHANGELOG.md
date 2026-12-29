@@ -16,6 +16,9 @@ publishes a new Vortex version, taking any pending notes with it.
   store" or stopped with "unbound variable `appDataLocal`". (#54)
 - The AppImage now starts again when Vortex restarts itself, for example after
   it installs support for a game. Before, it only closed. (#54)
+- The Mods page's *Multiple versions installed* filter now shows only mods that
+  have more than one version installed. It also listed every separate file of a
+  mod page, such as an optional addon next to the main file. (#52)
 
 ## 2.12.0-2 - 2026-12-16
 

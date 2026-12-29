@@ -1,0 +1,164 @@
+diff --git a/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts b/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts
+index 01dc073..99b526e 100644
+--- a/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts
++++ b/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts
+@@ -24,12 +24,17 @@ function seed(mods: Record<string, Record<string, IMod>>): IApiHarness {
+ }
+ 
+ /**
+- * An installed mod that reports the given Nexus mod id. `modId` is typed loosely
+- * because ICommonModAttributes declares it a number while the store also holds the
+- * string form (from meta lookups) and the nullish forms these tests cover.
++ * An installed version of a mod page's main file, reporting the given Nexus mod id.
++ * `modId` is typed loosely because ICommonModAttributes declares it a number while the
++ * store also holds the string form (from meta lookups) and the nullish forms these
++ * tests cover.
+  */
+-function installed(id: string, modId: unknown): IMod {
+-  return makeMod({ id, state: "installed", attributes: { modId } as IModAttributes });
++function installed(id: string, modId: unknown, attributes: Record<string, unknown> = {}): IMod {
++  return makeMod({
++    id,
++    state: "installed",
++    attributes: { modId, logicalFileName: "Main File", ...attributes } as IModAttributes,
++  });
+ }
+ 
+ function byId(...mods: IMod[]): Record<string, IMod> {
+@@ -322,4 +327,65 @@ describe("VersionFilter", () => {
+       );
+     });
+   });
++
++  describe("multi-version across the files of one mod page", () => {
++    function matching(mods: IMod[]): string[] {
++      const filter = new VersionFilter();
++      const state = seed({ [GAME_ID]: byId(...mods) }).getState();
++      return mods
++        .filter((mod) => filter.matches(["multi-version"], mod, state) === true)
++        .map((mod) => mod.id)
++        .sort();
++    }
++
++    it("does not match separate files that have one version each (#52)", () => {
++      // a mod page's main file, an optional addon and a patch share the page's mod id,
++      // but none of them is a version of another
++      expect(
++        matching([
++          installed("main", 42),
++          installed("hd", 42, { logicalFileName: "HD Textures" }),
++          installed("patch", 42, { logicalFileName: "Patch" }),
++        ]),
++      ).toEqual([]);
++    });
++
++    it("matches only the file that has two versions installed", () => {
++      expect(
++        matching([
++          installed("v1", 42, { version: "1.0" }),
++          installed("v2", 42, { version: "2.0" }),
++          installed("hd", 42, { logicalFileName: "HD Textures" }),
++        ]),
++      ).toEqual(["v1", "v2"]);
++    });
++
++    it("matches files the way the mods table offers versions in its dropdown", () => {
++      // the table compares file names without their version, and files that were updated
++      // to the same newest file
++      expect(
++        matching([
++          installed("v1", 42, { logicalFileName: "Main File 1.0", version: "1.0" }),
++          installed("v2", 42, { logicalFileName: "Main File 2.0", version: "2.0" }),
++        ]),
++      ).toEqual(["v1", "v2"]);
++      expect(
++        matching([
++          installed("old", 42, { logicalFileName: "SkyUI", newestFileId: 7 }),
++          installed("new", 42, { logicalFileName: "SkyUI SE", newestFileId: 7 }),
++        ]),
++      ).toEqual(["new", "old"]);
++    });
++
++    it("does not count files without a name or newest file id as versions of each other", () => {
++      // nothing tells such files apart from separate files of the page, and the mods table
++      // doesn't offer them as versions of each other either
++      expect(
++        matching([
++          installed("a", 42, { logicalFileName: undefined }),
++          installed("b", 42, { logicalFileName: undefined }),
++        ]),
++      ).toEqual([]);
++    });
++  });
+ });
+diff --git a/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx b/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx
+index 67f2684..04d2985 100644
+--- a/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx
++++ b/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx
+@@ -6,6 +6,8 @@ import type { IState } from "../../../types/IState";
+ import type { IFilterProps, ITableFilter } from "../../../types/ITableAttribute";
+ import { activeGameId } from "../../profile_management/selectors";
+ import type { IMod } from "../types/IMod";
++import type { IModWithState } from "../types/IModProps";
++import groupMods from "./modGrouping";
+ import updateState, { isIdValid } from "./modUpdateState";
+ 
+ const PRESET_OPTIONS = [
+@@ -79,8 +81,8 @@ class VersionFilter implements ITableFilter {
+   public raw = true;
+   public dataId = "$";
+ 
+-  // installed versions per Nexus mod id, cached so we don't rescan the mod
+-  // list for every row we're asked to match
++  // installed versions of the same file per installed mod, cached so we don't rescan
++  // the mod list for every row we're asked to match
+   private mCachedMods: Record<string, IMod> | undefined;
+   private mVersionCounts: Record<string, number> = {};
+ 
+@@ -104,7 +106,7 @@ class VersionFilter implements ITableFilter {
+     if (
+       filter.includes("multi-version") &&
+       value.state === "installed" &&
+-      (this.versionCounts(state)[value.attributes?.modId] ?? 0) > 1
++      (this.versionCounts(state)[value.id] ?? 0) > 1
+     ) {
+       return true;
+     }
+@@ -128,9 +130,13 @@ class VersionFilter implements ITableFilter {
+   }
+ 
+   /**
+-   * how many versions of each mod are installed, keyed by Nexus mod id. Rebuilt only
+-   * when the mod list it was derived from actually changed, so a single filter pass
+-   * walks the list once rather than once per row.
++   * how many installed versions of its file each installed mod has, the mod itself
++   * included, keyed by mod id. A Nexus mod id alone doesn't make two mods versions of
++   * each other: a mod page can offer separate files, such as an optional addon next to
++   * the main file. Files are matched as the mods table matches the versions in its
++   * dropdown, except that several enabled versions still count. Rebuilt only when the
++   * mod list it was derived from actually changed, so a single filter pass walks the
++   * list once rather than once per row.
+    */
+   private versionCounts(state: IState): Record<string, number> {
+     const mods = state.persistent.mods?.[activeGameId(state)];
+@@ -138,12 +144,15 @@ class VersionFilter implements ITableFilter {
+     if (mods !== this.mCachedMods) {
+       this.mCachedMods = mods;
+ 
++      // a nullish or empty modId is "no mod id", not an id every such mod shares
++      const installed = Object.values<IMod>(mods ?? {}).filter(
++        (mod) => mod.state === "installed" && mod.attributes?.modId,
++      ) as IModWithState[];
++
+       const counts: Record<string, number> = {};
+-      for (const mod of Object.values<IMod>(mods ?? {})) {
+-        const modId = mod.attributes?.modId;
+-        // a nullish or empty modId is "no mod id", not an id every such mod shares
+-        if (mod.state === "installed" && modId) {
+-          counts[modId] = (counts[modId] ?? 0) + 1;
++      for (const versions of groupMods(installed, { groupBy: "file", multipleEnabled: true })) {
++        for (const mod of versions) {
++          counts[mod.id] = versions.length;
+         }
+       }
+       this.mVersionCounts = counts;
