@@ -10,6 +10,11 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Gothic 1 Remake can now be added and managed, and so can other games whose
+  Nexus Mods extension uses the game's AppData folder. Those extensions know the
+  folder only on Windows, so Vortex said the game "was not found in the game
+  store" or stopped with "unbound variable `appDataLocal`". (#54)
+
 ## 2.12.0-2 - 2026-12-16
 
 - Windows tools of a Steam game now start when Steam is installed from Flatpak

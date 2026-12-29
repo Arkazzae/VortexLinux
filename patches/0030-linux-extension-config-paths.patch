@@ -1,8 +1,44 @@
 diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
-index ce24cc7..507fe8d 100644
+index ce24cc7..4cff270 100644
 --- a/src/renderer/src/util/compatibilityPaths.ts
 +++ b/src/renderer/src/util/compatibilityPaths.ts
-@@ -234,7 +234,11 @@ function prefixUsers(users: string[]): string[] {
+@@ -154,18 +154,28 @@ function isPathInside(root: string, candidate: string): boolean {
+   );
+ }
+ 
++/**
++ * The Linux paths that stand for %APPDATA%, %LOCALAPPDATA% and LocalLow. Game
++ * data below them is mapped into the selected game's prefix on access.
++ */
++export function appDataFolders() {
++  const roaming = linuxAppDataPath();
++  return {
++    roaming,
++    local: process.env.VORTEX_LINUX_LOCAL_APPDATA ?? path.resolve(roaming, "..", "Local"),
++    localLow: process.env.VORTEX_LINUX_LOCAL_LOW ?? path.resolve(roaming, "..", "LocalLow"),
++  };
++}
++
+ function linuxUserPathMappings(): IUserPathMapping[] {
+-  const appData = linuxAppDataPath();
+-  const localAppData =
+-    process.env.VORTEX_LINUX_LOCAL_APPDATA ?? path.resolve(appData, "..", "Local");
+-  const localLow = process.env.VORTEX_LINUX_LOCAL_LOW ?? path.resolve(appData, "..", "LocalLow");
++  const appData = appDataFolders();
+   const savedGames = process.env.VORTEX_LINUX_SAVED_GAMES ?? path.join(os.homedir(), "Saved Games");
+ 
+   return [
+     { linuxRoot: xdgDocumentsPath(), windowsRoot: ["Documents"], gameData: false },
+-    { linuxRoot: appData, windowsRoot: ["AppData", "Roaming"], gameData: false },
+-    { linuxRoot: localAppData, windowsRoot: ["AppData", "Local"], gameData: true },
+-    { linuxRoot: localLow, windowsRoot: ["AppData", "LocalLow"], gameData: true },
++    { linuxRoot: appData.roaming, windowsRoot: ["AppData", "Roaming"], gameData: false },
++    { linuxRoot: appData.local, windowsRoot: ["AppData", "Local"], gameData: true },
++    { linuxRoot: appData.localLow, windowsRoot: ["AppData", "LocalLow"], gameData: true },
+     { linuxRoot: savedGames, windowsRoot: ["Saved Games"], gameData: true },
+   ];
+ }
+@@ -234,7 +244,11 @@ function prefixUsers(users: string[]): string[] {
    return selected !== undefined ? [selected] : users;
  }
  
@@ -15,7 +51,7 @@ index ce24cc7..507fe8d 100644
    return prefixes.flatMap((prefix) => {
      const users = path.join(prefix, "drive_c", "users");
      try {
-@@ -242,13 +246,23 @@ function windowsUserRoots(prefixes: string[], relativeRoot: string[]): string[]
+@@ -242,13 +256,23 @@ function windowsUserRoots(prefixes: string[], relativeRoot: string[]): string[]
          .readdirSync(users, { withFileTypes: true })
          .filter(
            (entry) =>
@@ -42,7 +78,7 @@ index ce24cc7..507fe8d 100644
      } catch {
        return [];
      }
-@@ -265,6 +279,11 @@ function resolveCandidate(
+@@ -265,6 +289,11 @@ function resolveCandidate(
    let existingParts = 0;
  
    try {
@@ -54,7 +90,7 @@ index ce24cc7..507fe8d 100644
      for (const [index, part] of parts.entries()) {
        const exact = path.join(current, part);
        if (fs.existsSync(exact)) {
-@@ -301,6 +320,28 @@ export function resolveSelectedWindowsUserPathSync(input: string): string {
+@@ -301,6 +330,28 @@ export function resolveSelectedWindowsUserPathSync(input: string): string {
  }
  
  export function resolveWindowsUserPathSync(input: string): string {
@@ -83,7 +119,7 @@ index ce24cc7..507fe8d 100644
    if (process.platform !== "linux" || !path.isAbsolute(input)) {
      return input;
    }
-@@ -314,7 +355,10 @@ export function resolveWindowsUserPathSync(input: string): string {
+@@ -314,7 +365,10 @@ export function resolveWindowsUserPathSync(input: string): string {
    const candidates = linuxUserPathMappings()
      .flatMap((mapping) => {
        const relative = path.relative(mapping.linuxRoot, input);
@@ -95,7 +131,7 @@ index ce24cc7..507fe8d 100644
          return [];
        }
        const myGames = relative.split(path.sep)[0].toLowerCase() === "my games";
-@@ -322,20 +366,24 @@ export function resolveWindowsUserPathSync(input: string): string {
+@@ -322,20 +376,24 @@ export function resolveWindowsUserPathSync(input: string): string {
        prefixes ??= compatibilityPrefixes();
        if (prefixes === undefined) {
          if (!gameData) return [];
@@ -880,3 +916,177 @@ index a230822..3df2cf1 100644
      );
    } finally {
      setCompatibilityGameProvider(undefined);
+diff --git a/src/renderer/src/extensions/gamemode_management/index.ts b/src/renderer/src/extensions/gamemode_management/index.ts
+index 9d202db..46cae84 100644
+--- a/src/renderer/src/extensions/gamemode_management/index.ts
++++ b/src/renderer/src/extensions/gamemode_management/index.ts
+@@ -40,6 +40,7 @@ import { DataInvalid, ProcessCanceled, SetupError, UserCanceled } from "../../ut
+ import * as fs from "../../util/fs";
+ import GameStoreHelperInstance from "../../util/GameStoreHelper";
+ import { isContributed } from "../../util/isContributed";
++import { supplyAppDataFolders } from "../../util/linux/gameAppData";
+ import local from "../../util/local";
+ import { showError } from "../../util/message";
+ import { resolveNativeExecutable, resolvePlatformPath } from "../../util/nativeExecutable";
+@@ -777,6 +778,7 @@ function init(context: IExtensionContext): boolean {
+         game.final = true;
+         game.version = "1.0.0";
+       }
++      supplyAppDataFolders(game);
+       $.extensionGames.push(game);
+     } catch (err) {
+       context.api.showErrorNotification("Game Extension not loaded", err, {
+diff --git a/src/renderer/src/util/linux/gameAppData.test.ts b/src/renderer/src/util/linux/gameAppData.test.ts
+new file mode 100644
+index 0000000..5a2aedc
+--- /dev/null
++++ b/src/renderer/src/util/linux/gameAppData.test.ts
+@@ -0,0 +1,86 @@
++import * as path from "node:path";
++
++import PromiseBB from "bluebird";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++import type { IGame } from "../../types/IGame";
++import GameStoreHelper from "../GameStoreHelper";
++import { supplyAppDataFolders } from "./gameAppData";
++
++const installed = { gameStoreId: "steam", gamePath: "/games/Gothic 1 Remake" };
++const unbound = (name: string) =>
++  new Error(`unbound variable \`${name}\` in template \`\${${name}}/G1R/Saved/Config/Windows\``);
++
++const makeGame = (game: Partial<IGame>): IGame => {
++  const result = {
++    id: "gothic1remake",
++    details: { steamAppId: 1297900, gogAppId: "1234", nexusPageId: "gothic1remake" },
++    ...game,
++  } as IGame;
++  supplyAppDataFolders(result);
++  return result;
++};
++
++describe.runIf(process.platform === "linux")("supplyAppDataFolders", () => {
++  const findByAppId = vi.spyOn(GameStoreHelper, "findByAppId");
++
++  beforeEach(() => {
++    findByAppId.mockReset().mockReturnValue(PromiseBB.resolve(installed as never));
++    vi.stubEnv("VORTEX_LINUX_APPDATA", "/home/user/.config");
++  });
++  afterEach(() => {
++    vi.unstubAllEnvs();
++  });
++
++  it("passes the AppData folders to setup and keeps the discovery", async () => {
++    const setup = vi.fn(() => PromiseBB.resolve());
++    const discovery = { path: installed.gamePath, store: "steam" };
++
++    await makeGame({ setup }).setup(discovery);
++
++    expect(setup).toHaveBeenCalledExactlyOnceWith({
++      ...discovery,
++      appDataLocal: path.join("/home/user", "Local"),
++      appDataLocalLow: path.join("/home/user", "LocalLow"),
++      appDataRoaming: "/home/user/.config",
++    });
++    expect(discovery).toEqual({ path: installed.gamePath, store: "steam" });
++  });
++
++  it.each(["appDataLocal", "appDataLocalLow", "appDataRoaming"])(
++    "looks the game up in its stores when the extension stops at %s",
++    async (name) => {
++      const game = makeGame({ queryPath: () => PromiseBB.reject(unbound(name)) });
++
++      await expect(Promise.resolve(game.queryPath())).resolves.toBe(installed);
++      expect(findByAppId).toHaveBeenCalledExactlyOnceWith(["1297900", "1234"]);
++    },
++  );
++
++  it.each([new Error("not installed"), unbound("pakModsPath")])(
++    "leaves other failures alone: %s",
++    async (error) => {
++      const game = makeGame({ queryPath: () => PromiseBB.reject(error) });
++
++      await expect(Promise.resolve(game.queryPath())).rejects.toBe(error);
++      expect(findByAppId).not.toHaveBeenCalled();
++    },
++  );
++
++  it("returns what a working extension finds, synchronous or not", async () => {
++    expect(makeGame({ queryPath: () => "/games/sync" }).queryPath()).toBe("/games/sync");
++    await expect(
++      Promise.resolve(makeGame({ queryPath: () => PromiseBB.resolve("/games/async") }).queryPath()),
++    ).resolves.toBe("/games/async");
++    expect(findByAppId).not.toHaveBeenCalled();
++  });
++
++  it("calls the extension's functions on the game object", async () => {
++    const setup = vi.fn(function (this: IGame) {
++      return PromiseBB.resolve();
++    });
++    const game = makeGame({ setup });
++    await game.setup({});
++    expect(setup.mock.contexts[0]).toBe(game);
++  });
++});
+diff --git a/src/renderer/src/util/linux/gameAppData.ts b/src/renderer/src/util/linux/gameAppData.ts
+new file mode 100644
+index 0000000..c66b6a1
+--- /dev/null
++++ b/src/renderer/src/util/linux/gameAppData.ts
+@@ -0,0 +1,56 @@
++import { getErrorMessageOrDefault } from "@vortex/shared";
++import PromiseBB from "bluebird";
++
++import type { IGame } from "../../types/IGame";
++import type { IGameStoreEntry } from "../../types/IGameStoreEntry";
++import { appDataFolders } from "../compatibilityPaths";
++import GameStoreHelper from "../GameStoreHelper";
++
++/** The store ids an extension declares, such as steamAppId and gogAppId. */
++function declaredAppIds(game: IGame): string[] {
++  return Object.entries(game.details ?? {})
++    .filter(([key, value]) => key.endsWith("AppId") && ["string", "number"].includes(typeof value))
++    .map(([, value]) => String(value));
++}
++
++/**
++ * Nexus Mods generates many game extensions from a description of the game. Such
++ * an extension fills in the AppData folders only on Windows, so on Linux a game
++ * with files there fails with "unbound variable `appDataLocal`", both when the
++ * extension looks for the game and when it prepares it for modding.
++ */
++export function supplyAppDataFolders(game: IGame): void {
++  if (process.platform !== "linux") return;
++
++  const { queryPath, setup } = game;
++
++  if (queryPath !== undefined) {
++    game.queryPath = function (this: IGame) {
++      const result = queryPath.call(this);
++      if (typeof result?.then !== "function") return result;
++      return PromiseBB.resolve<string | IGameStoreEntry>(result).catch((err: unknown) => {
++        // The extension gets this far only after a store has found the game, so
++        // the same lookup gives the path it was about to return.
++        const appIds = declaredAppIds(game);
++        const missingFolder = getErrorMessageOrDefault(err).startsWith("unbound variable `appData");
++        if (!missingFolder || appIds.length === 0) {
++          return PromiseBB.reject(err);
++        }
++        return GameStoreHelper.findByAppId(appIds);
++      });
++    };
++  }
++
++  if (setup !== undefined) {
++    game.setup = function (this: IGame, discovery) {
++      const { local, localLow, roaming } = appDataFolders();
++      // The extension prefers folders that come with the discovery over its own.
++      return setup.call(this, {
++        ...discovery,
++        appDataLocal: local,
++        appDataLocalLow: localLow,
++        appDataRoaming: roaming,
++      });
++    };
++  }
++}

@@ -92,6 +92,8 @@ Fresh prefixes lacked game subdirectories so Vortex could not create new config 
 
 Many extensions call Node's `fs` or `fs/promises` directly instead of `util/fs`, causing config writes and partition checks to hit the Linux host instead of the active prefix. Adds `extensionFs.ts` (`wrapExtensionFs`) wired into `extensionRequire.ts` to proxy `fs` calls for extension callers only without mutating Node's shared `fs`. Also updates `compatibilityPaths.ts` to map exact Windows-only roots, symlinked user profiles, and uninitialized `AppData` directories.
 
+Extensions that Nexus Mods generates from its Game Description Language resolve `${appDataLocal}`, `${appDataLocalLow}` and `${appDataRoaming}` only on Windows, so a game that uses them could be neither found nor managed. `gameAppData.ts` (`supplyAppDataFolders`, called from `registerGame`) passes those folders to `setup` with the discovery, and repeats the store lookup when `queryPath` fails on one of them.
+
 *Depends on:* `0017`, `0019`, `0024`, `0025`.
 
 ### [0038 — Default Wine prefix fallback](../patches/0038-linux-default-wine-prefix.patch)
