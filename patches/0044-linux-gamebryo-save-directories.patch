@@ -286,3 +286,616 @@ index 0000000..d35deb6
 +    expect(fs.existsSync(hostSaves)).toBe(false);
 +  });
 +});
+diff --git a/extensions/local-gamesettings/__mocks__/vortex-api.ts b/extensions/local-gamesettings/__mocks__/vortex-api.ts
+new file mode 100644
+index 0000000..5a3a914
+--- /dev/null
++++ b/extensions/local-gamesettings/__mocks__/vortex-api.ts
+@@ -0,0 +1,54 @@
++import * as nodeFs from "node:fs";
++
++import PromiseBB from "bluebird";
++import { vi } from "vitest";
++
++import { resolveGameUserPath } from "../../../src/renderer/src/util/compatibilityPaths";
++import { resolveCaseInsensitiveSync } from "../../../src/renderer/src/util/linuxCompatibility";
++
++const mapped =
++  (func: (...args: any[]) => Promise<any>, paths: number) =>
++  (...args: any[]) =>
++    PromiseBB.resolve(
++      func(...args.map((arg, idx) => (idx < paths ? resolveCaseInsensitiveSync(arg) : arg))),
++    );
++
++export const log = vi.fn();
++export const types = {};
++
++/** Follows the active game's prefix, like the fs Vortex gives to extensions. */
++export const fs = {
++  makeFileWritableAsync: mapped((file) => nodeFs.promises.chmod(file, 0o644), 1),
++  statAsync: mapped((file) => nodeFs.promises.stat(file), 1),
++  copyAsync: mapped(
++    (source, target, options) =>
++      nodeFs.promises.cp(source, target, { force: options?.overwrite !== false }),
++    2,
++  ),
++};
++
++export const selectors = {
++  activeGameId: (state) => state.active,
++  activeProfile: (state) => state.persistent.profiles[state.settings.profiles.activeProfileId],
++  discoveryByGame: (state, gameId) => state.settings.gameMode.discovered[gameId],
++  lastActiveProfileForGame: () => undefined,
++};
++
++export const util = {
++  CycleError: class extends Error {},
++  UserCanceled: class extends Error {},
++  getSafe: (state, keys: string[], fallback) =>
++    keys.reduce((value, key) => value?.[key], state) ?? fallback,
++  getVortexPath: (id: string) =>
++    id === "documents" ? process.env.VORTEX_LINUX_DOCUMENTS : process.env.VORTEX_USERDATA,
++  makeOverlayableDictionary: (games) => ({
++    has: (id: string) => id in games,
++    get: (id: string, key: string) => games[id][key],
++  }),
++  resolveGameUserPath,
++  showError: vi.fn(),
++  sortMods: () => PromiseBB.resolve([]),
++  unique: (items: any[], key: (item: any) => string) => [
++    ...new Map(items.map((item) => [key(item), item])).values(),
++  ],
++};
+diff --git a/extensions/local-gamesettings/src/index.ts b/extensions/local-gamesettings/src/index.ts
+index 6cd33b2..43f17f4 100644
+--- a/extensions/local-gamesettings/src/index.ts
++++ b/extensions/local-gamesettings/src/index.ts
+@@ -6,6 +6,7 @@ import * as Redux from "redux";
+ 
+ import {
+   backupPath,
++  defaultSettingsFile,
+   gameSettingsFiles,
+   gameSupported,
+   initGameSupport,
+@@ -68,22 +69,52 @@ function copyGameSettings(
+   }).then(() => undefined);
+ }
+ 
++interface IGlobalFile extends ISettingsFile {
++  gameId: string;
++}
++
++function globalFiles(gameId: string): IGlobalFile[] {
++  return gameSettingsFiles(gameId, mygamesPath(gameId)).map((file) => ({ ...file, gameId }));
++}
++
++/** Creates a missing INI the way the game's launcher does. Resolves to whether it exists now. */
++function createFromDefaults(file: IGlobalFile): PromiseBB<boolean> {
++  const defaults = defaultSettingsFile(file.gameId, file.name);
++  if (defaults === undefined) {
++    return PromiseBB.resolve(false);
++  }
++  // Vortex backs up the INIs as *.base when it activates a game. That may be over already,
++  // and leaving the game needs the backup.
++  const targets = [file.name, file.name + ".base"];
++  // Without the folder the game hasn't run yet, which the user still has to do.
++  return fs
++    .statAsync(path.dirname(file.name))
++    .then(() =>
++      PromiseBB.map(targets, (target) =>
++        fs
++          .copyAsync(defaults, target, { overwrite: false })
++          .then(() => fs.makeFileWritableAsync(target)),
++      ),
++    )
++    .then(() => {
++      log("info", "created missing game settings from defaults", { file: file.name, defaults });
++      return true;
++    })
++    .catch(() => false);
++}
++
+ function checkGlobalFiles(
+   oldProfile: types.IProfile,
+   newProfile: types.IProfile,
+ ): PromiseBB<ISettingsFile[]> {
+-  let fileList: ISettingsFile[] = [];
++  let fileList: IGlobalFile[] = [];
+ 
+   if (oldProfile !== undefined && gameSupported(oldProfile.gameId)) {
+-    fileList = fileList.concat(
+-      gameSettingsFiles(oldProfile.gameId, mygamesPath(oldProfile.gameId)),
+-    );
++    fileList = fileList.concat(globalFiles(oldProfile.gameId));
+   }
+ 
+   if (newProfile !== undefined && gameSupported(newProfile.gameId)) {
+-    fileList = fileList.concat(
+-      gameSettingsFiles(newProfile.gameId, mygamesPath(newProfile.gameId)),
+-    );
++    fileList = fileList.concat(globalFiles(newProfile.gameId));
+   }
+ 
+   fileList = util.unique(fileList, (item) => item.name);
+@@ -94,7 +125,7 @@ function checkGlobalFiles(
+       : fs
+           .statAsync(file.name)
+           .then(() => false)
+-          .catch(() => true),
++          .catch(() => createFromDefaults(file).then((created) => !created)),
+   ).then((missingFiles: ISettingsFile[]) => {
+     if (missingFiles.length > 0) {
+       return PromiseBB.resolve(missingFiles);
+diff --git a/extensions/local-gamesettings/src/util/gameSupport.ts b/extensions/local-gamesettings/src/util/gameSupport.ts
+index 13672e5..7c851f5 100644
+--- a/extensions/local-gamesettings/src/util/gameSupport.ts
++++ b/extensions/local-gamesettings/src/util/gameSupport.ts
+@@ -141,11 +141,26 @@ export function gameSupported(gameMode: string): boolean {
+ }
+ 
+ export function mygamesPath(gameMode: string): string {
+-  return path.join(
++  const result = path.join(
+     util.getVortexPath("documents"),
+     "My Games",
+     gameSupport.get(gameMode, "mygamesPath"),
+   );
++  // This also runs while Vortex switches games. Paths then still lead into the prefix
++  // of the previous game, so ask for the one this game uses.
++  return process.platform === "linux" ? util.resolveGameUserPath(gameMode, result) : result;
++}
++
++/**
++ * The launcher of a Bethesda game creates its main INI from the defaults next to the game.
++ * On a Steam Deck the games start without their launcher, which can leave them without this
++ * file. Returns where the defaults for a missing INI would be.
++ */
++export function defaultSettingsFile(gameMode: string, fileName: string): string | undefined {
++  const gamePath = discoveryForGame(gameMode)?.path;
++  return process.platform === "linux" && gamePath !== undefined
++    ? path.join(gamePath, `${path.basename(fileName, ".ini")}_default.ini`)
++    : undefined;
+ }
+ 
+ export function gameSettingsFiles(gameMode: string, customPath: string): ISettingsFile[] {
+diff --git a/extensions/local-gamesettings/test/gameSwitch.linux.test.ts b/extensions/local-gamesettings/test/gameSwitch.linux.test.ts
+new file mode 100644
+index 0000000..354541a
+--- /dev/null
++++ b/extensions/local-gamesettings/test/gameSwitch.linux.test.ts
+@@ -0,0 +1,179 @@
++import * as fs from "node:fs";
++import * as os from "node:os";
++import * as path from "node:path";
++
++import { util } from "@nexusmods/vortex-api";
++import PromiseBB from "bluebird";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++import { setCompatibilityGameProvider } from "../../../src/renderer/src/util/compatibilityPaths";
++import init from "../src/index";
++
++const games = {
++  skyrimse: { folder: "Skyrim Special Edition", ini: "Skyrim" },
++  fallout4: { folder: "Fallout4", ini: "Fallout4" },
++};
++
++describe.runIf(process.platform === "linux")("INI check while switching games", () => {
++  let root: string;
++  let active: string | undefined;
++  let features: Record<string, boolean>;
++  let checkActiveGame: () => PromiseLike<unknown>;
++
++  const gamePath = (id: string) => path.join(root, "games", id);
++  const settings = (id: string, file: string) =>
++    path.join(
++      root,
++      `prefixes/${id}/drive_c/users/steamuser/Documents/My Games`,
++      games[id].folder,
++      file,
++    );
++  const write = (file: string, content: string) => {
++    fs.mkdirSync(path.dirname(file), { recursive: true });
++    fs.writeFileSync(file, content);
++  };
++
++  /** Does what Vortex does before it makes the next game active. */
++  const switchTo = async (next: string) => {
++    const events: Record<string, (...args: any[]) => void> = {};
++    const discovered = Object.fromEntries(
++      Object.keys(games).map((id) => [id, { path: gamePath(id), store: "steam" }]),
++    );
++    const profiles = Object.fromEntries(
++      Object.keys(games).map((id) => [id, { id, gameId: id, features }]),
++    );
++    const getState = () => ({
++      active,
++      persistent: { profiles, mods: {} },
++      settings: { profiles: { activeProfileId: active }, gameMode: { discovered } },
++    });
++    const once: Array<() => void> = [];
++    init({
++      api: {
++        getState,
++        store: { getState, dispatch: vi.fn() },
++        events: { on: (name, cb) => (events[name] = cb) },
++        emitAndAwait: () => PromiseBB.resolve([]),
++        showErrorNotification: (title, err) => {
++          throw new Error(title, { cause: err });
++        },
++      },
++      registerProfileFeature: vi.fn(),
++      registerTest: (_id, _event, check) => (checkActiveGame = check),
++      once: (cb) => once.push(cb),
++    } as any);
++    once.forEach((cb) => cb());
++
++    const queue: Array<() => PromiseLike<void>> = [];
++    events["profile-will-change"](next, (cb) => queue.push(cb));
++    for (const cb of queue) await cb();
++    active = next;
++    // Vortex keeps an unmodified copy of the INIs of every game it activates.
++    for (const file of [`${games[next].ini}.ini`, `${games[next].ini}Prefs.ini`]) {
++      const ini = settings(next, file);
++      if (fs.existsSync(ini)) fs.copyFileSync(ini, `${ini}.base`);
++    }
++  };
++
++  const errors = () => vi.mocked(util.showError).mock.calls.map((call) => call[2]);
++
++  beforeEach(() => {
++    vi.mocked(util.showError).mockReset();
++    root = fs.mkdtempSync(path.join(os.tmpdir(), "vortex-game-switch-"));
++    active = undefined;
++    features = {};
++    vi.stubEnv("VORTEX_LINUX_DOCUMENTS", path.join(root, "Documents"));
++    vi.stubEnv("VORTEX_USERDATA", path.join(root, "userdata"));
++    vi.stubEnv("VORTEX_COMPAT_PREFIXES", "");
++    vi.stubEnv("XDG_DATA_HOME", path.join(root, "data"));
++    setCompatibilityGameProvider((requested) => {
++      const id = requested ?? active;
++      return id === undefined
++        ? undefined
++        : { path: gamePath(id), environment: { WINEPREFIX: path.join(root, "prefixes", id) } };
++    });
++    for (const [id, { ini }] of Object.entries(games)) {
++      write(path.join(gamePath(id), `${ini}_Default.ini`), `[General]\nfrom=${id} defaults\n`);
++      write(settings(id, `${ini}.ini`), `[${id}]\n`);
++      write(settings(id, `${ini}Prefs.ini`), "[Display]\n");
++      fs.mkdirSync(path.join(root, "userdata", id, "profiles", id), { recursive: true });
++    }
++  });
++  afterEach(() => {
++    setCompatibilityGameProvider(undefined);
++    vi.unstubAllEnvs();
++    fs.rmSync(root, { recursive: true, force: true });
++  });
++
++  it("finds the INIs of each game in its own prefix", async () => {
++    await switchTo("skyrimse");
++    await switchTo("fallout4");
++    await switchTo("skyrimse");
++
++    expect(errors()).toEqual([]);
++    for (const [id, { ini }] of Object.entries(games)) {
++      const saved = path.join(root, "userdata", id, "profiles", id, `${ini}.ini`);
++      expect(fs.readFileSync(saved, "utf8")).toBe(`[${id}]\n`);
++    }
++  });
++
++  it("applies the game settings of a profile in the prefix of its game", async () => {
++    await switchTo("skyrimse");
++    await switchTo("fallout4");
++    await switchTo("skyrimse");
++    features = { local_game_settings: true };
++    for (const file of ["Fallout4.ini", "Fallout4Prefs.ini"]) {
++      write(path.join(root, "userdata/fallout4/profiles/fallout4", file), "[profile]\n");
++    }
++
++    await switchTo("fallout4");
++
++    expect(errors()).toEqual([]);
++    expect(fs.readFileSync(settings("fallout4", "Fallout4.ini"), "utf8")).toBe("[profile]\n");
++  });
++
++  it("creates the main INI from the game's defaults when the launcher never ran", async () => {
++    fs.rmSync(settings("skyrimse", "Skyrim.ini"));
++    fs.rmSync(settings("fallout4", "Fallout4.ini"));
++    fs.chmodSync(path.join(gamePath("fallout4"), "Fallout4_Default.ini"), 0o444);
++
++    await switchTo("skyrimse");
++    await switchTo("fallout4");
++
++    expect(errors()).toEqual([]);
++    expect(fs.readFileSync(settings("skyrimse", "Skyrim.ini"), "utf8")).toContain("skyrimse");
++    expect(fs.readFileSync(settings("fallout4", "Fallout4.ini"), "utf8")).toContain("fallout4");
++    fs.accessSync(settings("fallout4", "Fallout4.ini"), fs.constants.W_OK);
++    expect(fs.existsSync(path.join(root, "Documents"))).toBe(false);
++  });
++
++  it("can leave a game whose missing INI was created while it was active", async () => {
++    await switchTo("skyrimse");
++    fs.rmSync(settings("skyrimse", "Skyrim.ini"));
++    fs.rmSync(settings("skyrimse", "Skyrim.ini.base"));
++
++    await expect(checkActiveGame()).resolves.toBeUndefined();
++    await switchTo("fallout4");
++
++    expect(errors()).toEqual([]);
++    expect(fs.readFileSync(settings("skyrimse", "Skyrim.ini"), "utf8")).toContain("skyrimse");
++  });
++
++  it("leaves existing INIs alone", async () => {
++    await switchTo("skyrimse");
++
++    expect(fs.readFileSync(settings("skyrimse", "Skyrim.ini"), "utf8")).toBe("[skyrimse]\n");
++  });
++
++  it("still reports a game that never ran", async () => {
++    await switchTo("skyrimse");
++    fs.rmSync(path.dirname(settings("fallout4", "Fallout4.ini")), { recursive: true });
++
++    await switchTo("fallout4");
++
++    expect(errors()).toHaveLength(1);
++    expect(errors()[0]).toContain("Fallout4.ini");
++    expect(errors()[0]).toContain("Fallout4Prefs.ini");
++    expect(fs.existsSync(path.dirname(settings("fallout4", "Fallout4.ini")))).toBe(false);
++  });
++});
+diff --git a/extensions/local-gamesettings/vitest.config.ts b/extensions/local-gamesettings/vitest.config.ts
+new file mode 100644
+index 0000000..9e50ce3
+--- /dev/null
++++ b/extensions/local-gamesettings/vitest.config.ts
+@@ -0,0 +1,20 @@
++import * as path from "node:path";
++
++import { mergeConfig, defineConfig } from "vitest/config";
++
++import baseConfig from "../../vitest.base.config";
++
++export default mergeConfig(
++  baseConfig,
++  defineConfig({
++    resolve: {
++      alias: {
++        "@nexusmods/vortex-api": path.resolve(import.meta.dirname, "__mocks__/vortex-api.ts"),
++      },
++    },
++    test: {
++      environment: "node",
++      include: ["test/**/*.test.ts"],
++    },
++  }),
++);
+diff --git a/src/renderer/src/ExtensionManager.ts b/src/renderer/src/ExtensionManager.ts
+index bd4dc7c..eb066d0 100644
+--- a/src/renderer/src/ExtensionManager.ts
++++ b/src/renderer/src/ExtensionManager.ts
+@@ -47,6 +47,8 @@ import {
+   isSupersededBundledExtension,
+ } from "./extensions/extension_manager/queries";
+ import _sessionReducer from "./extensions/extension_manager/reducers";
++import type { IDiscoveryResult } from "./extensions/gamemode_management/types/IDiscoveryResult";
++import type { IGameStored } from "./extensions/gamemode_management/types/IGameStored";
+ import type { IModReference, IModRepoId } from "./extensions/mod_management/types/IMod";
+ import { IPCDownloadAdapter } from "./IPCDownloadAdapter";
+ import { log } from "./logging";
+@@ -1015,22 +1017,24 @@ class ExtensionManager {
+     let previousDiscovery: unknown;
+     let previousGame: unknown;
+     let compatibilityGame: CompatibilityGame | undefined;
+-    setCompatibilityGameProvider(() => {
++    const describeGame = (discovery: IDiscoveryResult, game: IGameStored): CompatibilityGame => ({
++      ...discovery,
++      executable: discovery?.executable || (discovery?.path ? game?.executable : undefined),
++    });
++    setCompatibilityGameProvider((requestedId) => {
+       const state = store.getState();
+-      const gameId = activeGameId(state);
++      const gameId = requestedId ?? activeGameId(state);
+       if (gameId === undefined) {
+         previousDiscovery = previousGame = compatibilityGame = undefined;
+         return undefined;
+       }
+       const discovery = state.settings.gameMode.discovered[gameId];
+       const game = state.session.gameMode.known.find((entry) => entry.id === gameId);
++      if (requestedId !== undefined) return describeGame(discovery, game);
+       if (discovery !== previousDiscovery || game !== previousGame) {
+         previousDiscovery = discovery;
+         previousGame = game;
+-        compatibilityGame = { ...discovery };
+-        if (discovery?.path && !compatibilityGame.executable) {
+-          compatibilityGame.executable = game?.executable;
+-        }
++        compatibilityGame = describeGame(discovery, game);
+       }
+       return compatibilityGame;
+     });
+diff --git a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts
+index 0b869b4..ef77e12 100644
+--- a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts
++++ b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts
+@@ -57,6 +57,15 @@ describe.runIf(process.platform === "linux")("plugin folder on Linux", () => {
+     ]);
+     expect(fs.readFileSync(path.join(folder, "loadorder.txt"), "utf8")).toBe("vortex");
+ 
++    // While Vortex switches games, the previous one is still active.
++    const previous = path.join(root, "previous");
++    fs.mkdirSync(path.join(previous, "drive_c/users/steamuser/AppData/Local"), { recursive: true });
++    setCompatibilityGameProvider((gameId) => ({
++      path: path.join(root, "game"),
++      environment: { WINEPREFIX: gameId === "skyrimse" ? prefix : previous },
++    }));
++    expect(pluginPath("skyrimse")).toBe(folder);
++
+     // Without a selected game there is nothing to map to.
+     setCompatibilityGameProvider(undefined);
+     expect(pluginPath("skyrimse")).toBe(path.join(root, "Local", "Skyrim Special Edition"));
+diff --git a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts
+index 204a399..ea82fbe 100644
+--- a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts
++++ b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts
+@@ -7,6 +7,7 @@ import memoizeOne from "memoize-one";
+ import { log } from "../../../logging";
+ import type { IExtensionApi } from "../../../types/IExtensionContext";
+ import type { IState } from "../../../types/IState";
++import { resolveGameUserPath } from "../../../util/compatibilityPaths";
+ import * as fs from "../../../util/fs";
+ import getVortexPath from "../../../util/getVortexPath";
+ import { resolveCaseInsensitiveSync } from "../../../util/linuxCompatibility";
+@@ -430,17 +431,18 @@ export function pluginPath(gameMode: string): string {
+   //  stores its plugins.
+   const pluginsPath = gameSupport.get(gameMode, "pluginsPath");
+   const result = pluginsPath ? pluginsPath : appDataPath(gameMode);
+-  return process.platform === "linux" ? prefixedPluginPath(result) : result;
++  return process.platform === "linux" ? prefixedPluginPath(gameMode, result) : result;
+ }
+ 
+ /**
+  * Plugin management reads, writes and watches this folder with Node's own fs,
+  * which knows nothing about the game's Wine prefix. Hand it the folder the game
+- * actually reads; for native games the mapping leaves the path alone.
++ * actually reads; for native games the mapping leaves the path alone. While Vortex
++ * switches games this runs for the new game before that game is the active one.
+  */
+-function prefixedPluginPath(hostPath: string): string {
++function prefixedPluginPath(gameMode: string, hostPath: string): string {
+   try {
+-    const folder = resolveCaseInsensitiveSync(hostPath);
++    const folder = resolveCaseInsensitiveSync(resolveGameUserPath(gameMode, hostPath));
+     unshadowPluginFiles(folder);
+     return folder;
+   } catch (err) {
+diff --git a/src/renderer/src/util/api.ts b/src/renderer/src/util/api.ts
+index bfe7222..309214c 100644
+--- a/src/renderer/src/util/api.ts
++++ b/src/renderer/src/util/api.ts
+@@ -57,6 +57,7 @@ import { Archive } from "./archives";
+ import calculateFolderSize from "./calculateFolderSize";
+ import { checksum, fileMD5 } from "./checksum";
+ import { generateCollectionSessionId, modRuleId } from "./collectionInstallSession";
++import { resolveGameUserPath } from "./compatibilityPaths";
+ import ConcurrencyLimiter from "./ConcurrencyLimiter";
+ import copyRecursive from "./copyRecursive";
+ import {
+@@ -284,6 +285,7 @@ export {
+   renderModReference,
+   resolveCategoryName,
+   resolveCategoryPath,
++  resolveGameUserPath,
+   ruleInstallSpec,
+   rulePhase,
+   runElevated,
+diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
+index 16ad745..470c89c 100644
+--- a/src/renderer/src/util/compatibilityPaths.ts
++++ b/src/renderer/src/util/compatibilityPaths.ts
+@@ -17,7 +17,8 @@ export interface CompatibilityGame {
+ }
+ 
+ type PrefixResolver = (game: CompatibilityGame) => string | null | undefined;
+-let gameProvider: (() => CompatibilityGame | undefined) | undefined;
++/** Describes the active game, or the one asked for. */
++let gameProvider: ((gameId?: string) => CompatibilityGame | undefined) | undefined;
+ let selectedPrefixCache:
+   | { key: string; prefix: string | null | undefined; expires: number }
+   | undefined;
+@@ -231,8 +232,7 @@ function findSteamPrefixes(): string[] {
+  * Returns undefined when the selected game needs a prefix that does not exist
+  * yet, so callers can refuse to place its data on the Linux side instead.
+  */
+-function compatibilityPrefixes(): string[] | undefined {
+-  const game = gameProvider?.();
++function compatibilityPrefixes(game: CompatibilityGame | undefined): string[] | undefined {
+   if (game !== undefined) {
+     const prefix = selectedGamePrefix(game);
+     if (prefix === null) return [];
+@@ -374,6 +374,21 @@ export function resolveExtensionUserPathSync(input: string): string {
+   return gameProvider?.() === undefined ? input : resolveUserPathSync(input, true);
+ }
+ 
++/**
++ * Resolve a Windows user path for one particular game. Everything else here follows
++ * the active game, which is still the previous one while Vortex switches games.
++ */
++export function resolveGameUserPath(gameId: string, input: string): string {
++  const game = gameProvider?.(gameId);
++  if (game === undefined) return input;
++  try {
++    return resolveUserPathSync(input, false, game);
++  } catch {
++    // The game has no prefix yet, so its files don't exist either.
++    return input;
++  }
++}
++
+ function unavailablePrefix(): Error {
+   return Object.assign(
+     new Error(
+@@ -383,7 +398,11 @@ function unavailablePrefix(): Error {
+   );
+ }
+ 
+-function resolveUserPathSync(input: string, extensionRoots: boolean): string {
++function resolveUserPathSync(
++  input: string,
++  extensionRoots: boolean,
++  game = gameProvider?.(),
++): string {
+   if (process.platform !== "linux" || !path.isAbsolute(input)) {
+     return input;
+   }
+@@ -392,7 +411,7 @@ function resolveUserPathSync(input: string, extensionRoots: boolean): string {
+     return input;
+   }
+ 
+-  const selected = gameProvider?.() !== undefined;
++  const selected = game !== undefined;
+   let prefixes: string[] | undefined;
+   const candidates = linuxUserPathMappings()
+     .flatMap((mapping) => {
+@@ -405,7 +424,7 @@ function resolveUserPathSync(input: string, extensionRoots: boolean): string {
+       }
+       const myGames = relative.split(path.sep)[0].toLowerCase() === "my games";
+       const gameData = mapping.gameData || myGames;
+-      prefixes ??= compatibilityPrefixes();
++      prefixes ??= compatibilityPrefixes(game);
+       if (prefixes === undefined) {
+         if (!gameData) return [];
+         throw unavailablePrefix();
+diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer/src/util/compatibilitySelection.test.ts
+index 955f8c4..99fef86 100644
+--- a/src/renderer/src/util/compatibilitySelection.test.ts
++++ b/src/renderer/src/util/compatibilitySelection.test.ts
+@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import {
+   resetCompatibilityPathCache,
+   resolveExtensionUserPathSync,
++  resolveGameUserPath,
+   resolveWindowsUserPathSync,
+   setCompatibilityGameProvider,
+ } from "./compatibilityPaths";
+@@ -386,4 +387,20 @@ describe.runIf(process.platform === "linux")("selected compatibility prefix", ()
+       path.join(actualRoot, "Example/Engine.ini"),
+     );
+   });
++
++  it("resolves the files of a game that isn't the active one in its own prefix", () => {
++    const active = path.join(home, "active");
++    const other = path.join(home, "other");
++    const expected = fixture(other);
++    fs.mkdirSync(path.join(active, "drive_c/users/steamuser/Documents"), { recursive: true });
++    setCompatibilityGameProvider((gameId) => {
++      const WINEPREFIX = { other, unlaunched: path.join(home, "missing") }[gameId] ?? active;
++      return { path: home, environment: { WINEPREFIX } };
++    });
++    const settings = path.join(documents, relative);
++
++    expect(resolveGameUserPath("other", settings)).toBe(expected);
++    expect(resolveCaseInsensitiveSync(settings)).toContain(active);
++    expect(resolveGameUserPath("unlaunched", settings)).toBe(settings);
++  });
+ });

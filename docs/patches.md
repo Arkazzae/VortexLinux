@@ -251,7 +251,9 @@ Gamebryo plugin management accesses `plugins.txt` and `loadorder.txt` via raw No
 
 `util.opn` and `turbowalk` bypassed prefix mapping (hitting host `~/Documents`), `turbowalk` ignored `recurse: false` on Linux (mixing per-profile saves into the global list), and Gamebryo INI files expect backslashes in `SLocalSavePath`. Adds `resolveSaveDirectory` (`node:fs/promises` `realpath`) in `profileSavePath.ts` for `openSaveDirectory` and `refreshSavegames.ts`, filters `refreshSavegames.ts` to direct children on Linux, and writes backslash-separated `SLocalSavePath` values in `applySaveSettings()`.
 
-*Depends on:* `0008`, `0030`.
+`local-gamesettings` checks and copies a game's INI files while Vortex switches games, when path mapping still follows the previous game. It looked for them in that game's prefix, reported them as missing and skipped the profile's own game settings. Adds `resolveGameUserPath(gameId, path)` to `compatibilityPaths.ts` and `util`, which maps a path for one given game, and uses it in `mygamesPath()`. `pluginPath()` uses it too, because a switch also restores the plugin list of the new game's profile. If a required INI is missing although the game's *My Games* folder exists, `createFromDefaults()` copies the `<name>_default.ini` from the game folder, as the game's launcher does, and adds the `.base` backup that leaving the game needs.
+
+*Depends on:* `0008`, `0019`, `0030`, `0041`.
 
 ---
 
