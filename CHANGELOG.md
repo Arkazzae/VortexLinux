@@ -10,6 +10,8 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+## 2.12.0-4 - 2026-12-31
+
 - The AppImage now really starts again when Vortex restarts itself, for example
   after you add a game that needs an extension. 2.12.0-3 stopped with "Cannot
   mount AppImage, please check your FUSE setup" instead. (#57)
