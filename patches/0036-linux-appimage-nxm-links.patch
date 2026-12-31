@@ -188,11 +188,20 @@ diff --git a/src/main/src/cli.relaunch.linux.test.ts b/src/main/src/cli.relaunch
 new file mode 100644
 --- /dev/null
 +++ b/src/main/src/cli.relaunch.linux.test.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,91 @@
++import type * as ChildProcess from "node:child_process";
++import * as fs from "node:fs";
++import * as os from "node:os";
++import * as path from "node:path";
++
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 +
-+const { relaunchApp } = vi.hoisted(() => ({ relaunchApp: vi.fn() }));
++const { relaunchApp, start } = vi.hoisted(() => ({
++  relaunchApp: vi.fn(),
++  start: vi.fn<(command: string, args: string[], options: ChildProcess.SpawnOptions) => unknown>(),
++}));
 +
++vi.mock("node:child_process", () => ({ spawn: start }));
 +vi.mock("electron", () => ({
 +  app: { relaunch: relaunchApp },
 +  BrowserWindow: { getAllWindows: () => [] },
@@ -202,13 +211,17 @@ new file mode 100644
 +
 +import { relaunch } from "./cli";
 +
-+const appImage = "/home/user/Applications/Vortex.AppImage";
 +const mount = "/tmp/.mount_Vortex1a2b3c";
 +const { argv, execPath } = process;
 +
 +describe.runIf(process.platform === "linux")("relaunch", () => {
++  let root: string;
++
 +  beforeEach(() => {
++    root = fs.mkdtempSync(path.join(os.tmpdir(), "vortex-relaunch-"));
 +    relaunchApp.mockReset();
++    start.mockReset();
++    start.mockReturnValue({ on: vi.fn().mockReturnThis(), unref: vi.fn() });
 +    process.execPath = `${mount}/opt/Vortex/vortex`;
 +    process.argv = [process.execPath, "--disable-vulkan", "--game", "skyrimse"];
 +  });
@@ -216,18 +229,44 @@ new file mode 100644
 +    vi.unstubAllEnvs();
 +    process.execPath = execPath;
 +    process.argv = argv;
++    fs.rmSync(root, { recursive: true, force: true });
 +  });
 +
-+  it("starts the AppImage file, because its mount is gone after quitting", () => {
++  it("starts the AppImage file after Vortex quit, without Electron's restricted helper", async () => {
++    const appImage = path.join(root, "My Vortex.AppImage");
++    const running = path.join(root, "running");
++    fs.writeFileSync(running, "");
++    fs.writeFileSync(
++      appImage,
++      `#!/bin/sh\n[ -e "${running}" ] && echo "too early"\n[ -e /proc/$$/fd/12 ] && echo "still open"\nprintf '%s\\n' "$@"\n`,
++      { mode: 0o755 },
++    );
 +    vi.stubEnv("APPIMAGE", appImage);
 +    vi.stubEnv("APPDIR", mount);
 +
-+    relaunch(["--game", "gothic1remake"]);
++    relaunch(["--game", "gothic1remake", "--profile", "a b"]);
 +
-+    expect(relaunchApp).toHaveBeenCalledExactlyOnceWith({
-+      args: ["--disable-vulkan", "--game", "gothic1remake"],
-+      execPath: appImage,
++    expect(relaunchApp).not.toHaveBeenCalled();
++    expect(start).toHaveBeenCalledOnce();
++    const [shell, args, options] = start.mock.calls[0] ?? ["", [], {}];
++    expect(options).toEqual({ detached: true, stdio: "ignore" });
++    expect(args).toContain(String(process.pid));
++
++    // Run it for real, with another process in the place of this one and a file it has open.
++    const { spawn } = await vi.importActual<typeof ChildProcess>("node:child_process");
++    const vortex = spawn("/bin/sh", ["-c", 'sleep 0.5; rm "$1"', "vortex", running]);
++    const restart = args.map((arg) => (arg === String(process.pid) ? String(vortex.pid) : arg));
++    const output = await new Promise<string>((resolve) => {
++      let text = "";
++      const open = fs.openSync(running, "r");
++      const child = spawn(shell, restart, {
++        stdio: ["ignore", "pipe", "ignore", ...Array<"ignore">(9).fill("ignore"), open],
++      });
++      fs.closeSync(open);
++      child.stdout?.on("data", (data) => (text += data));
++      child.on("close", () => resolve(text));
 +    });
++    expect(output).toBe("--disable-vulkan\n--game\ngothic1remake\n--profile\na b\n");
 +  });
 +
 +  it("restarts an installed Vortex itself, even when another AppImage started it", () => {
@@ -238,12 +277,18 @@ new file mode 100644
 +    relaunch();
 +
 +    expect(relaunchApp).toHaveBeenCalledExactlyOnceWith({ args: ["--disable-vulkan"] });
++    expect(start).not.toHaveBeenCalled();
 +  });
 +});
 diff --git a/src/main/src/cli.ts b/src/main/src/cli.ts
 --- a/src/main/src/cli.ts
 +++ b/src/main/src/cli.ts
-@@ -282,8 +282,22 @@ export function parseCommandline(argv: string[], electronIsShitHack: boolean): I
+@@ -1,3 +1,4 @@
++import { spawn } from "node:child_process";
+ import { readFileSync, writeFileSync } from "node:fs";
+ import path from "node:path";
+ 
+@@ -282,8 +283,47 @@ export function parseCommandline(argv: string[], electronIsShitHack: boolean): I
    };
  }
  
@@ -257,13 +302,38 @@ diff --git a/src/main/src/cli.ts b/src/main/src/cli.ts
 +  return process.execPath.startsWith(APPDIR + path.sep) ? APPIMAGE : undefined;
 +}
 +
++/**
++ * Starts the AppImage once this process is gone. app.relaunch() can't do that: Chromium
++ * starts its helper with no_new_privs, which disables setuid programs for everything the
++ * helper starts, and mounting an AppImage as a normal user takes the setuid fusermount.
++ *
++ * The shell inherits all files and sockets Vortex has open and closes them first, or the
++ * new Vortex would keep the old mount in use. It has to be bash: sh can be dash, which
++ * can't close descriptors above 9.
++ */
++function relaunchAppImage(appImage: string, args: string[]) {
++  const script = [
++    'for fd in /proc/$$/fd/*; do fd=${fd##*/}; [ "$fd" -gt 2 ] && eval "exec $fd>&-"; done',
++    'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done',
++    'shift; exec "$@"',
++  ].join("\n");
++  spawn("bash", ["-c", script, "vortex-restart", String(process.pid), appImage, ...args], {
++    detached: true,
++    stdio: "ignore",
++  })
++    .on("error", (err) => log("error", "failed to restart the AppImage", err))
++    .unref();
++}
++
  export function relaunch(args?: string[]) {
 -  app.relaunch({ args: [...filterArgs(process.argv), ...(args || [])] });
 +  const appImage = runningAppImage();
-+  app.relaunch({
-+    args: [...filterArgs(process.argv), ...(args || [])],
-+    ...(appImage !== undefined ? { execPath: appImage } : {}),
-+  });
++  const allArgs = [...filterArgs(process.argv), ...(args || [])];
++  if (appImage !== undefined) {
++    relaunchAppImage(appImage, allArgs);
++  } else {
++    app.relaunch({ args: allArgs });
++  }
    // Close windows rather than calling app.quit() directly: Application's
    // window-all-closed handler performs the async finalize / waitForRendererExit
    // / DuckDB shutdown sequence and calls app.quit() itself at the end.
