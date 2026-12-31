@@ -184,3 +184,86 @@ diff --git a/src/renderer/src/util/protocolRegistration/linux/nxm.ts b/src/rende
 +
 +  return wrapperChanged || desktopChanged;
 +}
+diff --git a/src/main/src/cli.relaunch.linux.test.ts b/src/main/src/cli.relaunch.linux.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/main/src/cli.relaunch.linux.test.ts
+@@ -0,0 +1,51 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++
++const { relaunchApp } = vi.hoisted(() => ({ relaunchApp: vi.fn() }));
++
++vi.mock("electron", () => ({
++  app: { relaunch: relaunchApp },
++  BrowserWindow: { getAllWindows: () => [] },
++}));
++vi.mock("./getVortexPath", () => ({ getVortexPath: () => "/unused" }));
++vi.mock("./logging", () => ({ log: vi.fn() }));
++
++import { relaunch } from "./cli";
++
++const appImage = "/home/user/Applications/Vortex.AppImage";
++const mount = "/tmp/.mount_Vortex1a2b3c";
++const { argv, execPath } = process;
++
++describe.runIf(process.platform === "linux")("relaunch", () => {
++  beforeEach(() => {
++    relaunchApp.mockReset();
++    process.execPath = `${mount}/opt/Vortex/vortex`;
++    process.argv = [process.execPath, "--disable-vulkan", "--game", "skyrimse"];
++  });
++  afterEach(() => {
++    vi.unstubAllEnvs();
++    process.execPath = execPath;
++    process.argv = argv;
++  });
++
++  it("starts the AppImage file, because its mount is gone after quitting", () => {
++    vi.stubEnv("APPIMAGE", appImage);
++    vi.stubEnv("APPDIR", mount);
++
++    relaunch(["--game", "gothic1remake"]);
++
++    expect(relaunchApp).toHaveBeenCalledExactlyOnceWith({
++      args: ["--disable-vulkan", "--game", "gothic1remake"],
++      execPath: appImage,
++    });
++  });
++
++  it("restarts an installed Vortex itself, even when another AppImage started it", () => {
++    vi.stubEnv("APPIMAGE", "/home/user/Applications/Editor.AppImage");
++    vi.stubEnv("APPDIR", "/tmp/.mount_Editor4d5e6f");
++    process.execPath = "/opt/Vortex/vortex";
++
++    relaunch();
++
++    expect(relaunchApp).toHaveBeenCalledExactlyOnceWith({ args: ["--disable-vulkan"] });
++  });
++});
+diff --git a/src/main/src/cli.ts b/src/main/src/cli.ts
+--- a/src/main/src/cli.ts
++++ b/src/main/src/cli.ts
+@@ -282,8 +282,22 @@ export function parseCommandline(argv: string[], electronIsShitHack: boolean): I
+   };
+ }
+ 
++/**
++ * The AppImage file Vortex runs from. Its mount, and the executable in it, goes away
++ * when Vortex quits. APPIMAGE alone can come from another AppImage that started Vortex.
++ */
++function runningAppImage(): string | undefined {
++  const { APPDIR, APPIMAGE } = process.env;
++  if (process.platform !== "linux" || !APPIMAGE || !APPDIR) return undefined;
++  return process.execPath.startsWith(APPDIR + path.sep) ? APPIMAGE : undefined;
++}
++
+ export function relaunch(args?: string[]) {
+-  app.relaunch({ args: [...filterArgs(process.argv), ...(args || [])] });
++  const appImage = runningAppImage();
++  app.relaunch({
++    args: [...filterArgs(process.argv), ...(args || [])],
++    ...(appImage !== undefined ? { execPath: appImage } : {}),
++  });
+   // Close windows rather than calling app.quit() directly: Application's
+   // window-all-closed handler performs the async finalize / waitForRendererExit
+   // / DuckDB shutdown sequence and calls app.quit() itself at the end.

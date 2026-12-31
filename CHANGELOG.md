@@ -10,6 +10,23 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Gothic 1 Remake can now be added and managed, and so can other games whose
+  Nexus Mods extension uses the game's AppData folder. Those extensions know the
+  folder only on Windows, so Vortex said the game "was not found in the game
+  store" or stopped with "unbound variable `appDataLocal`". (#54)
+- The AppImage now starts again when Vortex restarts itself, for example after
+  it installs support for a game. Before, it only closed. (#54)
+- The Mods page's *Multiple versions installed* filter now shows only mods that
+  have more than one version installed. It also listed every separate file of a
+  mod page, such as an optional addon next to the main file. (#52)
+- Switching between Bethesda games no longer reports the INI files of the new
+  game as "missing or not writeable". Vortex looked for them in the Wine prefix
+  of the previous game. For the same reason it skipped the profile's own game
+  settings and didn't restore the profile's plugin list. (#56)
+- Vortex now creates a missing main INI such as `Skyrim.ini` from the defaults in
+  the game folder, as the game's launcher does. It can be missing when a game
+  starts without its launcher, for example on a Steam Deck. (#56)
+
 ## 2.12.0-2 - 2026-12-16
 
 - Windows tools of a Steam game now start when Steam is installed from Flatpak

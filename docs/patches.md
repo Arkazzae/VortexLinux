@@ -1,6 +1,6 @@
 # Linux Patches
 
-Vortex for Linux carries 43 patches in [`patches/`](../patches/) on top of upstream Vortex (pinned at `2.12.0` in [`PKGBUILD`](../PKGBUILD)). They are applied in order with `patch -Np1` from `_patches` in `PKGBUILD`. Numbers stay fixed when a patch is retired or folded into another, which is why `0014` is absent.
+Vortex for Linux carries 44 patches in [`patches/`](../patches/) on top of upstream Vortex (pinned at `2.12.0` in [`PKGBUILD`](../PKGBUILD)). They are applied in order with `patch -Np1` from `_patches` in `PKGBUILD`. Numbers stay fixed when a patch is retired or folded into another, which is why `0014` is absent.
 
 Older releases in [`recipes/1.16.9/`](../recipes/1.16.9/) and [`recipes/2.6.2/`](../recipes/2.6.2/) keep their own frozen `patches/` snapshots and are not listed here.
 
@@ -13,6 +13,7 @@ Older releases in [`recipes/1.16.9/`](../recipes/1.16.9/) and [`recipes/2.6.2/`]
 | [Gamebryo and LOOT](#gamebryo-and-loot) | 4 | BSA/BA2 archives, native `libloot`, plugins, saves |
 | [Extensions and downloads](#extensions-and-downloads) | 3 | Missing-dependency filtering, download recovery, symlinked roots |
 | [Build, packaging, and desktop](#build-packaging-and-desktop) | 4 | Native rebuilds, container self-test, update checks, AppImage `nxm://` |
+| [Upstream bug fixes](#upstream-bug-fixes) | 1 | Vortex bugs that aren't specific to Linux |
 
 ---
 
@@ -91,6 +92,8 @@ Fresh prefixes lacked game subdirectories so Vortex could not create new config 
 ### [0030 — Extension `node:fs` prefix proxy](../patches/0030-linux-extension-config-paths.patch)
 
 Many extensions call Node's `fs` or `fs/promises` directly instead of `util/fs`, causing config writes and partition checks to hit the Linux host instead of the active prefix. Adds `extensionFs.ts` (`wrapExtensionFs`) wired into `extensionRequire.ts` to proxy `fs` calls for extension callers only without mutating Node's shared `fs`. Also updates `compatibilityPaths.ts` to map exact Windows-only roots, symlinked user profiles, and uninitialized `AppData` directories.
+
+Extensions that Nexus Mods generates from its Game Description Language resolve `${appDataLocal}`, `${appDataLocalLow}` and `${appDataRoaming}` only on Windows, so a game that uses them could be neither found nor managed. `gameAppData.ts` (`supplyAppDataFolders`, called from `registerGame`) passes those folders to `setup` with the discovery, and repeats the store lookup when `queryPath` fails on one of them.
 
 *Depends on:* `0017`, `0019`, `0024`, `0025`.
 
@@ -248,7 +251,9 @@ Gamebryo plugin management accesses `plugins.txt` and `loadorder.txt` via raw No
 
 `util.opn` and `turbowalk` bypassed prefix mapping (hitting host `~/Documents`), `turbowalk` ignored `recurse: false` on Linux (mixing per-profile saves into the global list), and Gamebryo INI files expect backslashes in `SLocalSavePath`. Adds `resolveSaveDirectory` (`node:fs/promises` `realpath`) in `profileSavePath.ts` for `openSaveDirectory` and `refreshSavegames.ts`, filters `refreshSavegames.ts` to direct children on Linux, and writes backslash-separated `SLocalSavePath` values in `applySaveSettings()`.
 
-*Depends on:* `0008`, `0030`.
+`local-gamesettings` checks and copies a game's INI files while Vortex switches games, when path mapping still follows the previous game. It looked for them in that game's prefix, reported them as missing and skipped the profile's own game settings. Adds `resolveGameUserPath(gameId, path)` to `compatibilityPaths.ts` and `util`, which maps a path for one given game, and uses it in `mygamesPath()`. `pluginPath()` uses it too, because a switch also restores the plugin list of the new game's profile. If a required INI is missing although the game's *My Games* folder exists, `createFromDefaults()` copies the `<name>_default.ini` from the game folder, as the game's launcher does, and adds the `.base` backup that leaving the game needs.
+
+*Depends on:* `0008`, `0019`, `0030`, `0041`.
 
 ---
 
@@ -290,7 +295,18 @@ Adds `util/linuxSelfTest.ts` (`runLinuxSelfTest`) exercising prefix INI read/wri
 
 Upstream's Windows auto-updater cannot update Linux packages or AppImages. Disables the Windows auto-updater on Linux in `src/main/src/extensions/updater.ts`, and adds `linuxBuild.ts` (stamped with `LINUX_PACKAGE_VERSION` by `PKGBUILD`) and `linuxRelease.ts` to check `Arkazzae/VortexLinux` GitHub releases and render Linux update settings in `SettingsUpdate.tsx`.
 
-### [0036 — AppImage `nxm://` protocol registration](../patches/0036-linux-appimage-nxm-links.patch)
+### [0036 — AppImage `nxm://` protocol registration and restart](../patches/0036-linux-appimage-nxm-links.patch)
 
 AppImages do not install a system `.desktop` file and mount at a different `/tmp/.mount_*` path on every run, breaking `nxm://` handler registration. Updates `util/protocolRegistration/linux/nxm.ts` to detect `process.env.APPIMAGE` (outside Flatpak) and write a `NoDisplay=true` desktop entry plus wrapper script (`unset LD_LIBRARY_PATH`, `unset LD_PRELOAD`, `exec "<appImage>" "$@"`) that updates if the AppImage is moved.
 
+For the same reason Electron's `app.relaunch()` had no executable left to start once Vortex quit. `relaunch()` in `src/main/src/cli.ts` now starts the AppImage file itself.
+
+---
+
+## Upstream bug fixes
+
+Bugs in Vortex itself that show up on every platform. They wait here until upstream fixes them, and new ones go into the same patch.
+
+### [0045 — Upstream bug fixes](../patches/0045-upstream-bug-fixes.patch)
+
+The Mods table's *Multiple versions installed* filter counted installed mods by Nexus mod id, so separate files of one mod page, such as a main file and an optional addon, matched although each had a single version (#52). `VersionFilter` now groups the installed mods with `groupMods` (`groupBy: "file"`), the matching the Mods table uses for its version dropdown: same mod id and the same `logicalFileName` without the version, or the same `newestFileId`. With `multipleEnabled: true` two enabled versions of one file still count, although the table shows them as separate rows. Mods with neither a file name nor a newest file id no longer count as versions of each other, as in the table, and the table's other limits (for example, its grouping depends on the order of the mods) apply to the filter in the same way.
