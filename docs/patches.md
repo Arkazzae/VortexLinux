@@ -299,7 +299,7 @@ Upstream's Windows auto-updater cannot update Linux packages or AppImages. Disab
 
 AppImages do not install a system `.desktop` file and mount at a different `/tmp/.mount_*` path on every run, breaking `nxm://` handler registration. Updates `util/protocolRegistration/linux/nxm.ts` to detect `process.env.APPIMAGE` (outside Flatpak) and write a `NoDisplay=true` desktop entry plus wrapper script (`unset LD_LIBRARY_PATH`, `unset LD_PRELOAD`, `exec "<appImage>" "$@"`) that updates if the AppImage is moved.
 
-For the same reason Electron's `app.relaunch()` had no executable left to start once Vortex quit. `relaunch()` in `src/main/src/cli.ts` now starts the AppImage file itself.
+For the same reason Electron's `app.relaunch()` had no executable left to start once Vortex quit. It can't start the AppImage file either: Chromium runs its relaunch helper with `no_new_privs`, and mounting an AppImage as a normal user needs the setuid `fusermount`. `relaunch()` in `src/main/src/cli.ts` now starts the AppImage file itself, from a small bash script that closes the files it inherited from Vortex and waits for it to quit. Without the first part the new Vortex keeps the old AppImage mounted.
 
 ---
 
