@@ -1,7 +1,115 @@
+diff --git a/src/renderer/src/ExtensionManager.ts b/src/renderer/src/ExtensionManager.ts
+--- a/src/renderer/src/ExtensionManager.ts
++++ b/src/renderer/src/ExtensionManager.ts
+@@ -1027,7 +1027,7 @@ class ExtensionManager {
+       if (discovery !== previousDiscovery || game !== previousGame) {
+         previousDiscovery = discovery;
+         previousGame = game;
+-        compatibilityGame = { ...discovery };
++        compatibilityGame = { ...discovery, steamAppId: game?.details?.steamAppId };
+         if (discovery?.path && !compatibilityGame.executable) {
+           compatibilityGame.executable = game?.executable;
+         }
+diff --git a/src/renderer/src/extensions/gamemode_management/views/WinePrefixSettings.tsx b/src/renderer/src/extensions/gamemode_management/views/WinePrefixSettings.tsx
+--- a/src/renderer/src/extensions/gamemode_management/views/WinePrefixSettings.tsx
++++ b/src/renderer/src/extensions/gamemode_management/views/WinePrefixSettings.tsx
+@@ -35,7 +35,8 @@ export default function WinePrefixSettings() {
+   const detected = useMemo(() => {
+     try {
+       const executable = discovery?.executable ?? game?.executable;
+-      return detectedGamePrefix({ ...discovery, executable }) ?? undefined;
++      const steamAppId = game?.details?.steamAppId;
++      return detectedGamePrefix({ ...discovery, executable, steamAppId }) ?? undefined;
+     } catch {
+       return undefined;
+     }
+diff --git a/src/renderer/src/util/StarterInfo.linux.test.ts b/src/renderer/src/util/StarterInfo.linux.test.ts
+--- a/src/renderer/src/util/StarterInfo.linux.test.ts
++++ b/src/renderer/src/util/StarterInfo.linux.test.ts
+@@ -60,6 +60,18 @@ describe("Linux Steam launch routing", () => {
+     ).toBeUndefined();
+   });
+ 
++  it("starts the game and not a tool that shares its folder", () => {
++    const creationKit = { ...starfield, appid: "2722710", name: "Starfield: Creation Kit" };
++    const olderTool = { ...starfield, appid: "99", name: "Older tool" };
++    const find = (...rest: [ISteamEntry[], (string | number)?]) =>
++      findSteamEntryForStarter(starter(), rest[0], "linux", rest[1])?.appid;
++
++    expect(find([creationKit, starfield], 1716740)).toBe("1716740");
++    expect(find([olderTool, starfield, creationKit], "1716740")).toBe("1716740");
++    // Not every extension says which app its game is.
++    expect(find([creationKit, starfield])).toBe("1716740");
++  });
++
+   it("does not reroute non-Steam or Windows launches", () => {
+     expect(
+       findSteamEntryForStarter(starter({ store: "gog" }), [starfield], "linux"),
+diff --git a/src/renderer/src/util/StarterInfo.ts b/src/renderer/src/util/StarterInfo.ts
+--- a/src/renderer/src/util/StarterInfo.ts
++++ b/src/renderer/src/util/StarterInfo.ts
+@@ -27,6 +27,7 @@ import getVortexPath from "./getVortexPath";
+ import { bottlesLaunchCommand, findBottlesLaunch } from "./linux/bottles";
+ import { findHeroicGame, heroicLaunchCommand } from "./linux/heroic";
+ import { findLutrisLaunchGame, lutrisLaunchCommand } from "./linux/lutris";
++import { gameAppFirst } from "./linux/steamLibraries";
+ import { resolvePlatformPath } from "./nativeExecutable";
+ import type { Steam, ISteamEntry } from "./Steam";
+ import { getSafe } from "./storeHelper";
+@@ -83,6 +84,7 @@ export function findSteamEntryForStarter(
+   info: IStarterInfo,
+   games: ISteamEntry[],
+   platform: NodeJS.Platform = process.platform,
++  steamAppId?: string | number,
+ ): ISteamEntry | undefined {
+   if (platform === "win32" || info.store !== "steam") {
+     return undefined;
+@@ -91,9 +93,12 @@ export function findSteamEntryForStarter(
+   const candidates = [info.workingDirectory, info.exePath].filter(
+     (candidate): candidate is string => candidate?.length > 0,
+   );
++  const order = gameAppFirst(steamAppId);
+   return games
+     .filter((game) => candidates.some((candidate) => isPathInside(game.gamePath, candidate)))
+-    .sort((lhs, rhs) => rhs.gamePath.length - lhs.gamePath.length)[0];
++    .sort(
++      (lhs, rhs) => rhs.gamePath.length - lhs.gamePath.length || order(lhs.appid, rhs.appid),
++    )[0];
+ }
+ 
+ async function findSteamEntry(info: IStarterInfo): Promise<ISteamEntry | undefined> {
+@@ -103,7 +108,9 @@ async function findSteamEntry(info: IStarterInfo): Promise<ISteamEntry | undefin
+ 
+   try {
+     const steamStore = storeLookup.getGameStore(getGameStoresSafe(), "steam") as Steam;
+-    return findSteamEntryForStarter(info, await steamStore.allGames());
++    const games = await steamStore.allGames();
++    const { steamAppId } = getGame(info.gameId)?.details ?? {};
++    return findSteamEntryForStarter(info, games, process.platform, steamAppId);
+   } catch (err: any) {
+     log("debug", "Could not resolve Steam game entry", { error: err?.message });
+     return undefined;
 diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
 --- a/src/renderer/src/util/compatibilityPaths.ts
 +++ b/src/renderer/src/util/compatibilityPaths.ts
-@@ -55,7 +55,10 @@ export function selectedGamePrefix(game = gameProvider?.()): string | null | und
+@@ -14,6 +14,8 @@ export interface CompatibilityGame {
+   store?: string;
+   executable?: string;
+   environment?: Record<string, string>;
++  /** The id the game's extension declares. Tools can share the game's folder. */
++  steamAppId?: string | number;
+ }
+ 
+ type PrefixResolver = (game: CompatibilityGame) => string | null | undefined;
+@@ -47,6 +49,7 @@ export function selectedGamePrefix(game = gameProvider?.()): string | null | und
+     game.store,
+     game.executable,
+     game.environment?.WINEPREFIX,
++    game.steamAppId,
+   ]);
+   if (selectedPrefixCache?.key === key && Date.now() < selectedPrefixCache.expires) {
+     return selectedPrefixCache.prefix;
+@@ -55,7 +58,10 @@ export function selectedGamePrefix(game = gameProvider?.()): string | null | und
    selectedPrefixCache = {
      key,
      prefix,
@@ -13,10 +121,19 @@ diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util
    };
    return prefix;
  }
+@@ -82,7 +88,7 @@ function resolveGamePrefix(game: CompatibilityGame): string | null | undefined {
+   const custom = storeResolvers.get(game.store ?? "");
+   if (custom !== undefined) return custom(game);
+   if (game.store === "steam") {
+-    const installation = findSteamInstallation(game.path);
++    const installation = findSteamInstallation(game.path, game.steamAppId);
+     if (installation !== undefined) {
+       return installation.prefix;
+     }
 diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer/src/util/compatibilitySelection.test.ts
 --- a/src/renderer/src/util/compatibilitySelection.test.ts
 +++ b/src/renderer/src/util/compatibilitySelection.test.ts
-@@ -196,6 +196,52 @@ describe.runIf(process.platform === "linux")("selected compatibility prefix", ()
+@@ -196,6 +196,79 @@ describe.runIf(process.platform === "linux")("selected compatibility prefix", ()
      expect(() => resolveWindowsUserPathSync(path.join(documents, relative))).toThrow(/unavailable/);
    });
  
@@ -66,13 +183,53 @@ diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer
 +    now.mockRestore();
 +  });
 +
++  it("uses the game's prefix when the Creation Kit shares its folder (#59)", () => {
++    const { gamePath } = gameOnAnotherLibrary();
++    const steamApps = path.dirname(path.dirname(gamePath));
++    for (const appId of ["1946160", "377160"]) {
++      fs.writeFileSync(
++        path.join(steamApps, `appmanifest_${appId}.acf`),
++        `"AppState"\n{\n"appid" "${appId}"\n"installdir" "Example"\n}`,
++      );
++    }
++    fs.rmSync(path.join(steamApps, "appmanifest_123.acf"));
++    const tool = fixture(path.join(steamApps, "compatdata/1946160/pfx"));
++    const game = { path: gamePath, store: "steam", executable: "Example.exe" };
++    const resolve = () => resolveWindowsUserPathSync(path.join(documents, relative));
++
++    // The game never ran, so it has no prefix yet. The tool's is no substitute.
++    setCompatibilityGameProvider(() => ({ ...game, steamAppId: 377160 }));
++    expect(resolve).toThrow(/unavailable/);
++
++    const own = fixture(path.join(steamApps, "compatdata/377160/pfx"));
++    resetCompatibilityPathCache();
++    expect(resolve()).toBe(own);
++    setCompatibilityGameProvider(() => game);
++    expect(resolve()).toBe(own);
++    setCompatibilityGameProvider(() => ({ ...game, steamAppId: 1946160 }));
++    expect(resolve()).toBe(tool);
++  });
++
    it("keeps native game paths and Vortex state outside Proton", () => {
      const gamePath = path.join(home, "native");
      fs.mkdirSync(gamePath);
 diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/util/linux/gameTools.test.ts
 --- a/src/renderer/src/util/linux/gameTools.test.ts
 +++ b/src/renderer/src/util/linux/gameTools.test.ts
-@@ -197,4 +197,81 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
+@@ -183,9 +183,9 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
+       { env: { DOTNET_ROOT: "C:\\dotnet" } },
+       game,
+     );
+-    expect(
+-      gameToolEnvironment("/tools/Editor.exe", chosen, { ...process.env }).DOTNET_ROOT,
+-    ).toBe("C:\\dotnet");
++    expect(gameToolEnvironment("/tools/Editor.exe", chosen, { ...process.env }).DOTNET_ROOT).toBe(
++      "C:\\dotnet",
++    );
+ 
+     const native = await resolveGameTool("/tools/editor", [], {}, game);
+     expect(gameToolEnvironment("/tools/editor", native, { ...process.env }).DOTNET_ROOT).toBe(
+@@ -238,4 +238,96 @@ describe.runIf(process.platform === "linux")("game tool runner", () => {
        ),
      ).rejects.toThrow(/differs/);
    });
@@ -107,6 +264,21 @@ diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/ut
 +
 +    fs.utimesSync(beside, 3000, 3000);
 +    expect(await launch()).toBe(prefix);
++  });
++  it("starts a game's tool as the game, not as another app in the same folder (#59)", async () => {
++    proton("Proton 10.0");
++    write(
++      path.join(library, "steamapps/appmanifest_7.acf"),
++      vdf({ AppState: { appid: "7", installdir: "Game" } }),
++    );
++    const other = path.join(library, "steamapps/compatdata/7/pfx");
++    fs.mkdirSync(path.join(other, "drive_c"), { recursive: true });
++
++    const game = { path: gamePath, store: "steam", steamAppId: 42 };
++    const { env } = (await resolveGameTool("f4se_loader.exe", [], {}, game)).options;
++
++    expect(env.WINEPREFIX).toBe(prefix);
++    expect(env.SteamAppId).toBe("42");
 +  });
 +  it("runs a Steam tool in the prefix chosen for the game", async () => {
 +    proton("Proton 10.0");
@@ -157,7 +329,13 @@ diff --git a/src/renderer/src/util/linux/gameTools.test.ts b/src/renderer/src/ut
 diff --git a/src/renderer/src/util/linux/gameTools.ts b/src/renderer/src/util/linux/gameTools.ts
 --- a/src/renderer/src/util/linux/gameTools.ts
 +++ b/src/renderer/src/util/linux/gameTools.ts
-@@ -56,12 +56,31 @@ export async function resolveGameTool(
+@@ -66,17 +66,36 @@ export async function resolveGameTool(
+     );
+   }
+   if (game?.store === "steam") {
+-    const installed = game.path ? findSteamInstallation(game.path) : undefined;
++    const installed = game.path ? findSteamInstallation(game.path, game.steamAppId) : undefined;
+     if (!installed) throw new Error("Cannot find the selected game's Steam installation");
      const library = canonicalPath(path.dirname(installed.steamAppsPath));
      const steam = steamRoots().find((root) => steamLibraries([root]).includes(library));
      if (!steam) throw new Error("Cannot find Steam's configuration for this game library");
@@ -194,7 +372,7 @@ diff --git a/src/renderer/src/util/linux/gameTools.ts b/src/renderer/src/util/li
 diff --git a/src/renderer/src/util/linux/proton.ts b/src/renderer/src/util/linux/proton.ts
 --- a/src/renderer/src/util/linux/proton.ts
 +++ b/src/renderer/src/util/linux/proton.ts
-@@ -3,7 +3,7 @@ import * as path from "node:path";
+@@ -4,7 +4,7 @@ import * as path from "node:path";
  
  import { parse } from "simple-vdf";
  
@@ -203,7 +381,7 @@ diff --git a/src/renderer/src/util/linux/proton.ts b/src/renderer/src/util/linux
  
  export interface IProtonInfo {
    usesProton: boolean;
-@@ -109,14 +109,17 @@ export async function getProtonInfo(
+@@ -114,14 +114,17 @@ export async function getProtonInfo(
    steamPath: string,
    steamAppsPath: string,
    appId: string,
@@ -263,12 +441,63 @@ diff --git a/src/renderer/src/util/linux/steamLibraries.ts b/src/renderer/src/ut
  export interface SteamInstallation {
    appId: string;
    gamePath: string;
-@@ -83,7 +113,7 @@ export function findSteamInstallation(gamePath: string): SteamInstallation | und
+@@ -54,7 +84,21 @@ export interface SteamInstallation {
+   prefix: string;
+ }
+ 
+-export function findSteamInstallation(gamePath: string): SteamInstallation | undefined {
++/**
++ * Sorts the ids of Steam apps that share one folder, the game's first. Tools such as the
++ * Creation Kit install into the folder of their game but have a prefix of their own. When
++ * the game's id isn't known the lowest counts, as a tool comes out after its game.
++ */
++export function gameAppFirst(gameAppId: string | number | undefined) {
++  const rank = (appId: string) => (appId === String(gameAppId) ? 0 : 1);
++  return (lhs: string, rhs: string): number => rank(lhs) - rank(rhs) || Number(lhs) - Number(rhs);
++}
++
++/** Every Steam app installed in this folder, the game itself first. */
++export function findSteamInstallations(
++  gamePath: string,
++  gameAppId?: string | number,
++): SteamInstallation[] {
+   const target = canonicalPath(gamePath);
+   // Include the selected library even when Steam lives at a custom location.
+   const common = path.dirname(target);
+@@ -63,6 +107,7 @@ export function findSteamInstallation(gamePath: string): SteamInstallation | und
+       ? path.dirname(path.dirname(common))
+       : undefined;
+   const libraries = new Set([...steamLibraries(), ...(selectedRoot ? [selectedRoot] : [])]);
++  const found: SteamInstallation[] = [];
+   for (const library of libraries) {
+     const steamAppsPath = path.join(library, "steamapps");
+     let names: string[];
+@@ -79,16 +124,24 @@ export function findSteamInstallation(gamePath: string): SteamInstallation | und
+         if (!/^\d+$/.test(appId) || typeof manifest?.installdir !== "string") continue;
+         const installed = canonicalPath(path.join(steamAppsPath, "common", manifest.installdir));
+         if (installed === target)
+-          return {
++          found.push({
              appId,
              gamePath: installed,
              steamAppsPath,
 -            prefix: path.join(steamAppsPath, "compatdata", appId, "pfx"),
+-          };
 +            prefix: path.join(findCompatDataPath(appId, steamAppsPath, libraries), "pfx"),
-           };
++          });
        } catch {
          /* Ignore incomplete manifests. */
+       }
+     }
+   }
+-  return undefined;
++  const order = gameAppFirst(gameAppId);
++  return found.sort((lhs, rhs) => order(lhs.appId, rhs.appId));
++}
++
++export function findSteamInstallation(
++  gamePath: string,
++  gameAppId?: string | number,
++): SteamInstallation | undefined {
++  return findSteamInstallations(gamePath, gameAppId)[0];
+ }

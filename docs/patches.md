@@ -113,7 +113,9 @@ Users had no UI to inspect or override a game's Wine prefix and hit cryptic erro
 
 Steam can keep `compatdata/<appId>/pfx` in a different library than the game install (for instance after moving a game to an SD card), and caching a missing prefix forever prevented recovery after the game's first launch. Adds `findCompatDataPath` in `steamLibraries.ts` (picking the newest `pfx.lock` across all libraries), wires it into `proton.ts`, honors user-chosen Steam `pfx` paths in `gameTools.ts`, and expires missing predicted prefixes after `MISSING_PREFIX_RETRY_MS`.
 
-*Depends on:* `0019`, `0021`, `0025`, `0042`.
+Steam tools such as the Creation Kit install into the folder of their game but have an app id and a prefix of their own. Matching the folder alone took the first manifest in the directory, so Fallout 4 (377160) and Skyrim SE (489830) got the Creation Kit's prefix (1946160, 1946180): Vortex kept their files there and started F4SE and SKSE in it (#59). `CompatibilityGame` now carries the `steamAppId` the game's extension declares, and `gameAppFirst()` picks that app for the prefix, for tools and for Steam launches in `StarterInfo.ts`. Without a declared id the lowest one counts.
+
+*Depends on:* `0005`, `0019`, `0021`, `0025`, `0042`.
 
 ---
 
@@ -252,6 +254,8 @@ Gamebryo plugin management accesses `plugins.txt` and `loadorder.txt` via raw No
 `util.opn` and `turbowalk` bypassed prefix mapping (hitting host `~/Documents`), `turbowalk` ignored `recurse: false` on Linux (mixing per-profile saves into the global list), and Gamebryo INI files expect backslashes in `SLocalSavePath`. Adds `resolveSaveDirectory` (`node:fs/promises` `realpath`) in `profileSavePath.ts` for `openSaveDirectory` and `refreshSavegames.ts`, filters `refreshSavegames.ts` to direct children on Linux, and writes backslash-separated `SLocalSavePath` values in `applySaveSettings()`.
 
 `local-gamesettings` checks and copies a game's INI files while Vortex switches games, when path mapping still follows the previous game. It looked for them in that game's prefix, reported them as missing and skipped the profile's own game settings. Adds `resolveGameUserPath(gameId, path)` to `compatibilityPaths.ts` and `util`, which maps a path for one given game, and uses it in `mygamesPath()`. `pluginPath()` uses it too, because a switch also restores the plugin list of the new game's profile. If a required INI is missing although the game's *My Games* folder exists, `createFromDefaults()` copies the `<name>_default.ini` from the game folder, as the game's launcher does, and adds the `.base` backup that leaving the game needs.
+
+Before `0043` picked the right Steam app, `plugins.txt` and `loadorder.txt` of a game with the Creation Kit next to it ended up in the kit's prefix, or in the host's `Local` folder when the kit had none. Without them every plugin would be disabled after the update, so `collectPluginFiles()` in `gameSupport.ts` moves them to the game's folder. It runs when Vortex reads or replaces the files of a profile, at startup and on a switch, before `PluginPersistor` opens them. The newest `loadorder.txt` wins, because only Vortex writes that file, and lists it replaces stay as `.vortex_backup`. Lists that enable no plugin never count: Vortex wrote those when it found the kit's folder empty, while the game's own folder still has the good ones. Lists from the host count only if the kit has no prefix or the game has no lists yet. `pluginPath()` also returns an unmapped host path as it is now: `resolveCaseInsensitiveSync()` maps paths for the active game, which during a switch is still the previous one.
 
 *Depends on:* `0008`, `0019`, `0030`, `0041`.
 

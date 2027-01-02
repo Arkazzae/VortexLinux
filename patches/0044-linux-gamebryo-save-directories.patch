@@ -671,7 +671,7 @@ index 0000000..9e50ce3
 +  }),
 +);
 diff --git a/src/renderer/src/ExtensionManager.ts b/src/renderer/src/ExtensionManager.ts
-index bd4dc7c..eb066d0 100644
+index 42e1e66..3085547 100644
 --- a/src/renderer/src/ExtensionManager.ts
 +++ b/src/renderer/src/ExtensionManager.ts
 @@ -47,6 +47,8 @@ import {
@@ -683,7 +683,7 @@ index bd4dc7c..eb066d0 100644
  import type { IModReference, IModRepoId } from "./extensions/mod_management/types/IMod";
  import { IPCDownloadAdapter } from "./IPCDownloadAdapter";
  import { log } from "./logging";
-@@ -1015,22 +1017,24 @@ class ExtensionManager {
+@@ -1015,22 +1017,25 @@ class ExtensionManager {
      let previousDiscovery: unknown;
      let previousGame: unknown;
      let compatibilityGame: CompatibilityGame | undefined;
@@ -691,6 +691,7 @@ index bd4dc7c..eb066d0 100644
 +    const describeGame = (discovery: IDiscoveryResult, game: IGameStored): CompatibilityGame => ({
 +      ...discovery,
 +      executable: discovery?.executable || (discovery?.path ? game?.executable : undefined),
++      steamAppId: game?.details?.steamAppId,
 +    });
 +    setCompatibilityGameProvider((requestedId) => {
        const state = store.getState();
@@ -706,7 +707,7 @@ index bd4dc7c..eb066d0 100644
        if (discovery !== previousDiscovery || game !== previousGame) {
          previousDiscovery = discovery;
          previousGame = game;
--        compatibilityGame = { ...discovery };
+-        compatibilityGame = { ...discovery, steamAppId: game?.details?.steamAppId };
 -        if (discovery?.path && !compatibilityGame.executable) {
 -          compatibilityGame.executable = game?.executable;
 -        }
@@ -714,11 +715,53 @@ index bd4dc7c..eb066d0 100644
        }
        return compatibilityGame;
      });
+diff --git a/src/renderer/src/extensions/gamebryo_plugin_management/index.ts b/src/renderer/src/extensions/gamebryo_plugin_management/index.ts
+index 3d8bc21..3f86bd3 100644
+--- a/src/renderer/src/extensions/gamebryo_plugin_management/index.ts
++++ b/src/renderer/src/extensions/gamebryo_plugin_management/index.ts
+@@ -51,6 +51,7 @@ import { IPluginLoadOrderEntry } from "./types/IPluginLoadOrderEntry";
+ import { IPluginCombined } from "./types/IPlugins";
+ import { IStateWithGamebryo } from "./types/IStateWithGamebryo";
+ import {
++  collectPluginFiles,
+   gameDataPath,
+   gameSupported,
+   getGameSupport,
+@@ -268,9 +269,10 @@ function register(
+   });
+ 
+   for (const gameId of supportedGames()) {
+-    context.registerProfileFile(gameId, () =>
+-      Bluebird.resolve([path.join(pluginPath(gameId), "plugins.txt")]),
+-    );
++    context.registerProfileFile(gameId, () => {
++      collectPluginFiles(gameId);
++      return Bluebird.resolve([path.join(pluginPath(gameId), "plugins.txt")]);
++    });
+     context.registerProfileFile(gameId, () =>
+       Bluebird.resolve([path.join(pluginPath(gameId), "loadorder.txt")]),
+     );
 diff --git a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts
-index 0b869b4..ef77e12 100644
+index 0b869b4..e7479f1 100644
 --- a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts
 +++ b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.linux.test.ts
-@@ -57,6 +57,15 @@ describe.runIf(process.platform === "linux")("plugin folder on Linux", () => {
+@@ -2,13 +2,13 @@ import * as fs from "node:fs";
+ import * as os from "node:os";
+ import * as path from "node:path";
+ 
+-import { afterEach, describe, expect, it, vi } from "vitest";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ 
+ import {
+   resetCompatibilityPathCache,
+   setCompatibilityGameProvider,
+ } from "../../../util/compatibilityPaths";
+-import { pluginPath } from "./gameSupport";
++import { collectPluginFiles, pluginPath } from "./gameSupport";
+ 
+ // Keep the host's own Steam libraries out of the no-game lookup below.
+ vi.mock("node:os", async (original) => ({ ...(await original<typeof os>()), homedir: vi.fn() }));
+@@ -57,8 +57,153 @@ describe.runIf(process.platform === "linux")("plugin folder on Linux", () => {
      ]);
      expect(fs.readFileSync(path.join(folder, "loadorder.txt"), "utf8")).toBe("vortex");
  
@@ -734,24 +777,224 @@ index 0b869b4..ef77e12 100644
      // Without a selected game there is nothing to map to.
      setCompatibilityGameProvider(undefined);
      expect(pluginPath("skyrimse")).toBe(path.join(root, "Local", "Skyrim Special Edition"));
+   });
++
++  describe("when the Creation Kit shares the game's folder (#59)", () => {
++    const name = "Skyrim Special Edition";
++    const [GAME, KIT] = ["489830", "1946180"];
++    let folder: (owner: string) => string;
++    let addPrefix: (appId: string) => void;
++    beforeEach(() => {
++      root = fs.mkdtempSync(path.join(os.tmpdir(), "vortex-plugin-folder-"));
++      vi.mocked(os.homedir).mockReturnValue(root);
++      vi.stubEnv("XDG_DATA_HOME", path.join(root, ".local/share"));
++      vi.stubEnv("LOCALAPPDATA", path.join(root, "Local"));
++      vi.stubEnv("VORTEX_LINUX_LOCAL_APPDATA", path.join(root, "Local"));
++      const steamApps = path.join(root, ".local/share/Steam/steamapps");
++      const game = path.join(steamApps, "common", name);
++      fs.mkdirSync(game, { recursive: true });
++      const local = (appId: string) =>
++        path.join(steamApps, "compatdata", appId, "pfx/drive_c/users/steamuser/AppData/Local");
++      for (const appId of [GAME, KIT]) {
++        fs.writeFileSync(
++          path.join(steamApps, `appmanifest_${appId}.acf`),
++          `"AppState"\n{\n"appid" "${appId}"\n"installdir" "${name}"\n}`,
++        );
++      }
++      addPrefix = (appId) => {
++        fs.mkdirSync(local(appId), { recursive: true });
++        resetCompatibilityPathCache();
++      };
++      folder = (owner) =>
++        path.join(owner === "host" ? path.join(root, "Local") : local(owner), name);
++      setCompatibilityGameProvider(() => ({ path: game, store: "steam", steamAppId: +GAME }));
++    });
++
++    /** Lists as Vortex writes them, `age` seconds ago. */
++    function lists(owner: string, age: number, mark = "*"): void {
++      fs.mkdirSync(folder(owner), { recursive: true });
++      for (const file of ["plugins.txt", "loadorder.txt"]) {
++        const line = `${file === "plugins.txt" ? mark : ""}${owner}.esp`;
++        fs.writeFileSync(path.join(folder(owner), file), `# by Vortex\r\n${line}`);
++        const time = Date.now() / 1000 - age;
++        fs.utimesSync(path.join(folder(owner), file), time, time);
++      }
++    }
++    /** The plugin both lists of a folder name. */
++    function plugin(owner: string): string | undefined {
++      const [first, second] = ["plugins.txt", "loadorder.txt"].map((file) => {
++        const list = path.join(folder(owner), file);
++        return fs.existsSync(list)
++          ? fs.readFileSync(list, "utf8").split("\r\n")[1].replace("*", "")
++          : undefined;
++      });
++      expect(first).toBe(second);
++      return first;
++    }
++
++    it("moves the lists Vortex kept in the kit's prefix", () => {
++      addPrefix(GAME);
++      addPrefix(KIT);
++      lists(KIT, 60);
++      // The game writes its own plugins.txt whenever it starts, but no loadorder.txt.
++      fs.mkdirSync(folder(GAME), { recursive: true });
++      fs.writeFileSync(path.join(folder(GAME), "plugins.txt"), "# made by the game");
++
++      collectPluginFiles("skyrimse");
++      expect(plugin(GAME)).toBe(`${KIT}.esp`);
++      expect(plugin(KIT)).toBeUndefined();
++    });
++
++    it("moves newer lists from the host, where Vortex kept them for a kit without prefix", () => {
++      addPrefix(GAME);
++      lists(GAME, 60);
++      lists("host", 10);
++
++      collectPluginFiles("skyrimse");
++      expect(plugin(GAME)).toBe("host.esp");
++      expect(plugin("host")).toBeUndefined();
++      const backup = path.join(folder(GAME), "plugins.txt.vortex_backup");
++      expect(fs.readFileSync(backup, "utf8")).toContain(`*${GAME}.esp`);
++    });
++
++    it("keeps the game's lists when the newer ones enable nothing", () => {
++      // What Vortex wrote when it switched to the kit's empty folder.
++      addPrefix(GAME);
++      addPrefix(KIT);
++      lists(GAME, 60);
++      lists(KIT, 10, "");
++
++      collectPluginFiles("skyrimse");
++      expect(plugin(GAME)).toBe(`${GAME}.esp`);
++    });
++
++    it("keeps the game's lists when Vortex used those last, or the kit has its own prefix", () => {
++      addPrefix(GAME);
++      addPrefix(KIT);
++      lists(GAME, 10);
++      lists(KIT, 60);
++      lists("host", 1);
++
++      collectPluginFiles("skyrimse");
++      expect(plugin(GAME)).toBe(`${GAME}.esp`);
++      expect(plugin(KIT)).toBe(`${KIT}.esp`);
++    });
++
++    it("keeps them on the host until the game has a prefix", () => {
++      addPrefix(KIT);
++      lists(KIT, 60);
++
++      collectPluginFiles("skyrimse");
++      expect(plugin("host")).toBe(`${KIT}.esp`);
++
++      addPrefix(GAME);
++      collectPluginFiles("skyrimse");
++      expect(plugin(GAME)).toBe(`${KIT}.esp`);
++      expect(plugin("host")).toBeUndefined();
++    });
++  });
++
++  it("never puts a game without a prefix into the one of the game that is still active", () => {
++    root = fs.mkdtempSync(path.join(os.tmpdir(), "vortex-plugin-folder-"));
++    vi.mocked(os.homedir).mockReturnValue(root);
++    vi.stubEnv("XDG_DATA_HOME", path.join(root, ".local/share"));
++    vi.stubEnv("LOCALAPPDATA", path.join(root, "Local"));
++    vi.stubEnv("VORTEX_LINUX_LOCAL_APPDATA", path.join(root, "Local"));
++    const active = path.join(root, "pfx");
++    fs.mkdirSync(path.join(active, "drive_c/users/steamuser/AppData/Local"), { recursive: true });
++    setCompatibilityGameProvider((gameId) => ({
++      path: path.join(root, gameId ?? "fallout4"),
++      environment: { WINEPREFIX: gameId === "skyrimse" ? path.join(root, "none") : active },
++    }));
++    const host = path.join(root, "Local", "Skyrim Special Edition");
++    fs.mkdirSync(host, { recursive: true });
++    fs.writeFileSync(path.join(host, "loadorder.txt"), "Mod.esp");
++
++    collectPluginFiles("skyrimse");
++    expect(pluginPath("skyrimse")).toBe(host);
++    expect(fs.readdirSync(host)).toEqual(["loadorder.txt"]);
++  });
+ });
 diff --git a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts
-index 204a399..ea82fbe 100644
+index 204a399..872166d 100644
 --- a/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts
 +++ b/src/renderer/src/extensions/gamebryo_plugin_management/util/gameSupport.ts
 @@ -7,6 +7,7 @@ import memoizeOne from "memoize-one";
  import { log } from "../../../logging";
  import type { IExtensionApi } from "../../../types/IExtensionContext";
  import type { IState } from "../../../types/IState";
-+import { resolveGameUserPath } from "../../../util/compatibilityPaths";
++import { resolveGameUserPath, toolUserPaths } from "../../../util/compatibilityPaths";
  import * as fs from "../../../util/fs";
  import getVortexPath from "../../../util/getVortexPath";
  import { resolveCaseInsensitiveSync } from "../../../util/linuxCompatibility";
-@@ -430,17 +431,18 @@ export function pluginPath(gameMode: string): string {
+@@ -425,22 +426,81 @@ export function gameDataPath(gameMode: string): string {
+   return path.join(discovery.path, "Data");
+ }
+ 
++function hostPluginPath(gameMode: string): string {
++  const pluginsPath = gameSupport.get(gameMode, "pluginsPath");
++  return pluginsPath ? pluginsPath : appDataPath(gameMode);
++}
++
+ export function pluginPath(gameMode: string): string {
+   // The path of the plugins.txt file, not the path to where the game
    //  stores its plugins.
-   const pluginsPath = gameSupport.get(gameMode, "pluginsPath");
-   const result = pluginsPath ? pluginsPath : appDataPath(gameMode);
+-  const pluginsPath = gameSupport.get(gameMode, "pluginsPath");
+-  const result = pluginsPath ? pluginsPath : appDataPath(gameMode);
 -  return process.platform === "linux" ? prefixedPluginPath(result) : result;
++  const result = hostPluginPath(gameMode);
 +  return process.platform === "linux" ? prefixedPluginPath(gameMode, result) : result;
++}
++
++/** When Vortex last wrote lists here, 0 if there are none or they enable no plugin. */
++function pluginListTime(gameMode: string, directory: string): number {
++  try {
++    // The original format lists only enabled plugins, the newer one marks them.
++    const enabled = pluginFormat(gameMode) === "original" ? /^[^#\s]/m : /^\*/m;
++    return enabled.test(nodeFs.readFileSync(path.join(directory, "plugins.txt"), "latin1"))
++      ? // Only Vortex writes this file, while the game changes its plugins.txt as it starts.
++        nodeFs.statSync(path.join(directory, "loadorder.txt")).mtimeMs
++      : 0;
++  } catch {
++    return 0;
++  }
++}
++
++/**
++ * Up to 2.12.0-4 Vortex took the prefix of a tool in the game's folder, such as the Creation
++ * Kit, for the game's own, and kept the lists on the host when the tool had none (#59). Moves
++ * the lists it used last to where the game's belong, or every plugin would end up disabled.
++ * Lists that enable nothing stay: Vortex wrote those when it found the tool's folder empty.
++ * Lists that waited on the host for the game's first start move too.
++ */
++export function collectPluginFiles(gameMode: string): void {
++  if (process.platform !== "linux") return;
++  const hostPath = hostPluginPath(gameMode);
++  const folder = pluginPath(gameMode);
++  const own = pluginListTime(gameMode, folder);
++  const [latest] = [...toolUserPaths(gameMode, hostPath), ...(own === 0 ? [hostPath] : [])]
++    .filter((directory) => directory !== folder && pluginListTime(gameMode, directory) > own)
++    .sort((lhs, rhs) => pluginListTime(gameMode, rhs) - pluginListTime(gameMode, lhs));
++  if (latest === undefined) return;
++  try {
++    nodeFs.mkdirSync(folder, { recursive: true });
++    const lists = ["plugins.txt", "loadorder.txt"].filter((name) =>
++      nodeFs.existsSync(path.join(latest, name)),
++    );
++    for (const name of lists) {
++      const target = path.join(folder, name);
++      if (own > 0) nodeFs.copyFileSync(target, `${target}.vortex_backup`);
++      nodeFs.copyFileSync(path.join(latest, name), target);
++    }
++    for (const name of lists) nodeFs.rmSync(path.join(latest, name));
++    log("info", "moved plugin lists to the game's own folder", { from: latest, to: folder });
++  } catch (err) {
++    log("warn", "failed to move plugin lists to the game's own folder", {
++      from: latest,
++      to: folder,
++      error: err instanceof Error ? err.message : String(err),
++    });
++  }
  }
  
  /**
@@ -765,7 +1008,10 @@ index 204a399..ea82fbe 100644
 +function prefixedPluginPath(gameMode: string, hostPath: string): string {
    try {
 -    const folder = resolveCaseInsensitiveSync(hostPath);
-+    const folder = resolveCaseInsensitiveSync(resolveGameUserPath(gameMode, hostPath));
++    const mapped = resolveGameUserPath(gameMode, hostPath);
++    // The next call maps host paths too, but always for the active game.
++    if (mapped === hostPath) return hostPath;
++    const folder = resolveCaseInsensitiveSync(mapped);
      unshadowPluginFiles(folder);
      return folder;
    } catch (err) {
@@ -790,10 +1036,24 @@ index bfe7222..309214c 100644
    rulePhase,
    runElevated,
 diff --git a/src/renderer/src/util/compatibilityPaths.ts b/src/renderer/src/util/compatibilityPaths.ts
-index 16ad745..470c89c 100644
+index 555a997..6769b62 100644
 --- a/src/renderer/src/util/compatibilityPaths.ts
 +++ b/src/renderer/src/util/compatibilityPaths.ts
-@@ -17,7 +17,8 @@ export interface CompatibilityGame {
+@@ -2,7 +2,12 @@ import * as fs from "node:fs";
+ import * as os from "node:os";
+ import * as path from "node:path";
+ 
+-import { canonicalPath, findSteamInstallation, steamLibraries } from "./linux/steamLibraries";
++import {
++  canonicalPath,
++  findSteamInstallation,
++  findSteamInstallations,
++  steamLibraries,
++} from "./linux/steamLibraries";
+ 
+ interface ICandidate {
+   existingParts: number;
+@@ -19,7 +24,8 @@ export interface CompatibilityGame {
  }
  
  type PrefixResolver = (game: CompatibilityGame) => string | null | undefined;
@@ -803,7 +1063,7 @@ index 16ad745..470c89c 100644
  let selectedPrefixCache:
    | { key: string; prefix: string | null | undefined; expires: number }
    | undefined;
-@@ -231,8 +232,7 @@ function findSteamPrefixes(): string[] {
+@@ -234,8 +240,7 @@ function findSteamPrefixes(): string[] {
   * Returns undefined when the selected game needs a prefix that does not exist
   * yet, so callers can refuse to place its data on the Linux side instead.
   */
@@ -813,7 +1073,7 @@ index 16ad745..470c89c 100644
    if (game !== undefined) {
      const prefix = selectedGamePrefix(game);
      if (prefix === null) return [];
-@@ -374,6 +374,21 @@ export function resolveExtensionUserPathSync(input: string): string {
+@@ -377,6 +382,40 @@ export function resolveExtensionUserPathSync(input: string): string {
    return gameProvider?.() === undefined ? input : resolveUserPathSync(input, true);
  }
  
@@ -832,10 +1092,29 @@ index 16ad745..470c89c 100644
 +  }
 +}
 +
++/**
++ * Where this game's user path leads for each tool that shares its Steam folder: into the
++ * tool's prefix, or nowhere, so the path itself, when the tool has none. Empty once the user
++ * chose the game's prefix.
++ */
++export function toolUserPaths(gameId: string, input: string): string[] {
++  const game = gameProvider?.(gameId);
++  if (game?.store !== "steam" || !game.path || game.environment?.WINEPREFIX) return [];
++  return findSteamInstallations(game.path, game.steamAppId)
++    .slice(1)
++    .map(({ prefix }) => {
++      try {
++        return resolveUserPathSync(input, false, { environment: { WINEPREFIX: prefix } });
++      } catch {
++        return input;
++      }
++    });
++}
++
  function unavailablePrefix(): Error {
    return Object.assign(
      new Error(
-@@ -383,7 +398,11 @@ function unavailablePrefix(): Error {
+@@ -386,7 +425,11 @@ function unavailablePrefix(): Error {
    );
  }
  
@@ -848,7 +1127,7 @@ index 16ad745..470c89c 100644
    if (process.platform !== "linux" || !path.isAbsolute(input)) {
      return input;
    }
-@@ -392,7 +411,7 @@ function resolveUserPathSync(input: string, extensionRoots: boolean): string {
+@@ -395,7 +438,7 @@ function resolveUserPathSync(input: string, extensionRoots: boolean): string {
      return input;
    }
  
@@ -857,7 +1136,7 @@ index 16ad745..470c89c 100644
    let prefixes: string[] | undefined;
    const candidates = linuxUserPathMappings()
      .flatMap((mapping) => {
-@@ -405,7 +424,7 @@ function resolveUserPathSync(input: string, extensionRoots: boolean): string {
+@@ -408,7 +451,7 @@ function resolveUserPathSync(input: string, extensionRoots: boolean): string {
        }
        const myGames = relative.split(path.sep)[0].toLowerCase() === "my games";
        const gameData = mapping.gameData || myGames;
@@ -867,7 +1146,7 @@ index 16ad745..470c89c 100644
          if (!gameData) return [];
          throw unavailablePrefix();
 diff --git a/src/renderer/src/util/compatibilitySelection.test.ts b/src/renderer/src/util/compatibilitySelection.test.ts
-index 955f8c4..99fef86 100644
+index f365be7..a53ef56 100644
 --- a/src/renderer/src/util/compatibilitySelection.test.ts
 +++ b/src/renderer/src/util/compatibilitySelection.test.ts
 @@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -878,7 +1157,7 @@ index 955f8c4..99fef86 100644
    resolveWindowsUserPathSync,
    setCompatibilityGameProvider,
  } from "./compatibilityPaths";
-@@ -386,4 +387,20 @@ describe.runIf(process.platform === "linux")("selected compatibility prefix", ()
+@@ -413,4 +414,20 @@ describe.runIf(process.platform === "linux")("selected compatibility prefix", ()
        path.join(actualRoot, "Example/Engine.ini"),
      );
    });
