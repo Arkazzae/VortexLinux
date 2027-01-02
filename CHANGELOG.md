@@ -10,6 +10,17 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+- Fallout 4 and Skyrim Special Edition now use their own Wine prefix when the
+  Creation Kit is installed next to them. Vortex took the Creation Kit's prefix
+  instead, so it reported missing INI files, and F4SE and SKSE started the game
+  with the wrong settings and saves. Your load order moves over by itself. Saves
+  and INI changes from that time stay in `steamapps/compatdata/1946160`
+  (Fallout 4) or `1946180` (Skyrim): copy what you need to the same place in
+  `377160` or `489830`. (#59)
+- The *Multiple versions installed* filter in the Mods table now shows every mod
+  with a version dropdown, also when the other version is only a downloaded
+  archive. (#52)
+
 ## 2.12.0-4 - 2026-12-31
 
 - The AppImage now really starts again when Vortex restarts itself, for example

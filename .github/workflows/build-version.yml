@@ -38,7 +38,6 @@ jobs:
     outputs:
       artifact_name: vortex-linux-${{ steps.prepare.outputs.package_revision }}-${{ inputs.format }}
       packaging_commit: ${{ steps.prepare.outputs.packaging_commit }}
-      recipe_path: ${{ steps.prepare.outputs.recipe_path }}
       appimage_archive: ${{ steps.appimage.outputs.appimage_archive }}
       smoke_supported: ${{ steps.smoke.outputs.supported }}
     steps:
@@ -180,11 +179,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out the selected packaging commit
+      # Like the build job, stay on the workflow's own revision and export the
+      # snapshot from the repository's history. Checking out the commit directly
+      # would also accept commits that only exist in forks.
+      - name: Check out packaging history
         uses: actions/checkout@v6
         with:
-          ref: ${{ needs.build.outputs.packaging_commit }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Export the packaging snapshot that was built
+        id: snapshot
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          PACKAGING_COMMIT: ${{ needs.build.outputs.packaging_commit }}
+        run: |
+          python3 scripts/build-version.py \
+            --version "$REQUESTED_VERSION" \
+            --packaging-ref "$PACKAGING_COMMIT" \
+            --format appimage \
+            --output-dir "$RUNNER_TEMP/vortex-snapshot" \
+            --prepare-only
 
       - name: Download the built AppImage
         uses: actions/download-artifact@v4
@@ -194,14 +209,14 @@ jobs:
 
       - name: Check the AppImage in a clean Ubuntu container
         env:
-          RECIPE_PATH: ${{ needs.build.outputs.recipe_path }}
+          SOURCE_DIRECTORY: ${{ steps.snapshot.outputs.source_directory }}
           APPIMAGE_ARCHIVE: ${{ needs.build.outputs.appimage_archive }}
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/vortex-artifacts
         run: |
           cd "$ARTIFACT_DIRECTORY"
           sha256sum --check "$APPIMAGE_ARCHIVE.sha256"
-          test_script="$GITHUB_WORKSPACE/$RECIPE_PATH/scripts/test-package.sh"
+          test_script="$SOURCE_DIRECTORY/scripts/test-package.sh"
           if [[ ! -f "$test_script" ]]; then
-            test_script="$GITHUB_WORKSPACE/$RECIPE_PATH/scripts/test-appimage.sh"
+            test_script="$SOURCE_DIRECTORY/scripts/test-appimage.sh"
           fi
           bash "$test_script" "$ARTIFACT_DIRECTORY/$APPIMAGE_ARCHIVE"

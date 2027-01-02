@@ -1,8 +1,38 @@
 diff --git a/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts b/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts
-index 01dc073..99b526e 100644
+index 01dc073..b4c12e9 100644
 --- a/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts
 +++ b/src/renderer/src/extensions/mod_management/util/VersionFilter.test.ts
-@@ -24,12 +24,17 @@ function seed(mods: Record<string, Record<string, IMod>>): IApiHarness {
+@@ -1,45 +1,43 @@
+ import { describe, expect, it } from "vitest";
+ 
+-import { makeApiHarness, makeMod, makeProfile } from "../../../test-utils/builders";
+-import type { IApiHarness } from "../../../test-utils/harnessTypes";
++import { makeMod } from "../../../test-utils/builders";
+ import type { IMod, IModAttributes } from "../types/IMod";
++import type { IModWithState } from "../types/IModProps";
+ import VersionFilter from "./VersionFilter";
+ 
+-const GAME_ID = "skyrimse";
+-const OTHER_GAME_ID = "fallout4";
+-const PROFILE_ID = "profile-skyrimse";
+-const OTHER_PROFILE_ID = "profile-fallout4";
++type Rows = Record<string, IModWithState>;
+ 
+-/**
+- * A harness seeded with the mods each game has installed, active on GAME_ID.
+- * VersionFilter resolves the game through the active profile, so `activeProfileId` is
+- * what decides which mod list the counts come from.
+- */
+-function seed(mods: Record<string, Record<string, IMod>>): IApiHarness {
+-  return makeApiHarness({
+-    profiles: { [PROFILE_ID]: makeProfile({ id: PROFILE_ID, gameId: GAME_ID }) },
+-    mods,
+-    activeProfileId: PROFILE_ID,
+-  });
++/** A filter for a mods table that lists exactly these mods. */
++function filterFor(...mods: IMod[]): VersionFilter {
++  const rows = byId(...mods);
++  return new VersionFilter(() => rows);
  }
  
  /**
@@ -24,18 +54,347 @@ index 01dc073..99b526e 100644
 +  });
  }
  
- function byId(...mods: IMod[]): Record<string, IMod> {
-@@ -322,4 +327,65 @@ describe("VersionFilter", () => {
-       );
+-function byId(...mods: IMod[]): Record<string, IMod> {
+-  return Object.fromEntries(mods.map((mod) => [mod.id, mod]));
++/** The mods as the table lists them: with their state in the profile, here disabled. */
++function byId(...mods: IMod[]): Rows {
++  return Object.fromEntries(
++    mods.map((mod) => [mod.id, { enabled: false, enabledTime: 0, ...mod }]),
++  );
+ }
+ 
+ describe("VersionFilter", () => {
+   describe("isEmpty", () => {
+     it("treats a missing or empty selection as no filter", () => {
+-      const filter = new VersionFilter();
++      const filter = filterFor();
+ 
+       expect(filter.isEmpty(undefined)).toBe(true);
+       expect(filter.isEmpty([])).toBe(true);
+@@ -48,20 +46,17 @@ describe("VersionFilter", () => {
+   });
+ 
+   describe("existing presets", () => {
+-    // these presets decide on the row alone and never consult the store, so they all
+-    // share one empty state rather than seeding mod lists the filter never reads
+-    const state = seed({}).getState();
+-
++    // these presets decide on the row alone and never look at the rest of the table
+     it("passes every row through when nothing is selected", () => {
+-      const filter = new VersionFilter();
++      const filter = filterFor();
+       const mod = installed("a", 42);
+ 
+-      expect(filter.matches([], mod, state)).toBe(true);
+-      expect(filter.matches(undefined, mod, state)).toBe(true);
++      expect(filter.matches([], mod)).toBe(true);
++      expect(filter.matches(undefined, mod)).toBe(true);
+     });
+ 
+     it("matches mods with no source on missing-meta", () => {
+-      const filter = new VersionFilter();
++      const filter = filterFor();
+       const noSource = installed("a", 42);
+       const withSource = makeMod({
+         id: "b",
+@@ -69,12 +64,12 @@ describe("VersionFilter", () => {
+         attributes: { modId: 43, source: "nexus", fileId: 1 },
+       });
+ 
+-      expect(filter.matches(["missing-meta"], noSource, state)).toBe(true);
+-      expect(filter.matches(["missing-meta"], withSource, state)).toBe(false);
++      expect(filter.matches(["missing-meta"], noSource)).toBe(true);
++      expect(filter.matches(["missing-meta"], withSource)).toBe(false);
+     });
+ 
+     it("matches mods with a newer version available on has-update", () => {
+-      const filter = new VersionFilter();
++      const filter = filterFor();
+       const outdated = makeMod({
+         id: "a",
+         attributes: { source: "nexus", version: "1.0.0", newestVersion: "1.1.0" },
+@@ -84,133 +79,107 @@ describe("VersionFilter", () => {
+         attributes: { source: "nexus", version: "1.1.0", newestVersion: "1.1.0" },
+       });
+ 
+-      expect(filter.matches(["has-update"], outdated, state)).toBe(true);
+-      expect(filter.matches(["has-update"], current, state)).toBe(false);
++      expect(filter.matches(["has-update"], outdated)).toBe(true);
++      expect(filter.matches(["has-update"], current)).toBe(false);
+     });
+ 
+     it("matches an explicitly picked version", () => {
+-      const filter = new VersionFilter();
++      const filter = filterFor();
+       const mod = makeMod({ id: "a", attributes: { version: "1.0.0" } });
+       const noVersion = makeMod({ id: "b", attributes: {} });
+ 
+-      expect(filter.matches(["v:1.0.0"], mod, state)).toBe(true);
+-      expect(filter.matches(["v:2.0.0"], mod, state)).toBe(false);
+-      expect(filter.matches(["v:1.0.0"], noVersion, state)).toBe(false);
++      expect(filter.matches(["v:1.0.0"], mod)).toBe(true);
++      expect(filter.matches(["v:2.0.0"], mod)).toBe(false);
++      expect(filter.matches(["v:1.0.0"], noVersion)).toBe(false);
+     });
+ 
+     it("returns undefined for a row with no value", () => {
+-      const filter = new VersionFilter();
++      const filter = filterFor();
+ 
+-      expect(filter.matches(["multi-version"], undefined, state)).toBeUndefined();
++      expect(filter.matches(["multi-version"], undefined)).toBeUndefined();
      });
    });
+ 
+   describe("multi-version", () => {
+     it("matches mods that have more than one version installed", () => {
+-      const filter = new VersionFilter();
+       const v1 = installed("a", 42);
+       const v2 = installed("b", 42);
+-      const { getState } = seed({ [GAME_ID]: byId(v1, v2) });
++      const filter = filterFor(v1, v2);
+ 
+-      expect(filter.matches(["multi-version"], v1, getState())).toBe(true);
+-      expect(filter.matches(["multi-version"], v2, getState())).toBe(true);
++      expect(filter.matches(["multi-version"], v1)).toBe(true);
++      expect(filter.matches(["multi-version"], v2)).toBe(true);
+     });
+ 
+     it("does not match a mod that only has one version installed", () => {
+-      const filter = new VersionFilter();
+       const only = installed("a", 42);
+       const other = installed("b", 43);
+-      const { getState } = seed({ [GAME_ID]: byId(only, other) });
++      const filter = filterFor(only, other);
+ 
+-      expect(filter.matches(["multi-version"], only, getState())).toBe(false);
++      expect(filter.matches(["multi-version"], only)).toBe(false);
+     });
+ 
+-    it("ignores versions that are only downloaded or still installing", () => {
+-      const filter = new VersionFilter();
+-      const current = installed("a", 42);
+-      const archive = makeMod({ id: "b", state: "downloaded", attributes: { modId: 42 } });
+-      const pending = makeMod({ id: "c", state: "installing", attributes: { modId: 42 } });
+-      const { getState } = seed({ [GAME_ID]: byId(current, archive, pending) });
++    it("counts versions that are only downloaded, as the table's dropdown does (#52)", () => {
++      const current = installed("a", 42, { version: "2.0" });
++      const archive = { ...installed("b", 42, { version: "1.0" }), state: "downloaded" } as IMod;
++      const other = installed("c", 42, { logicalFileName: "HD Textures" });
++      const filter = filterFor(current, archive, other);
+ 
+-      expect(filter.matches(["multi-version"], current, getState())).toBe(false);
++      expect(filter.matches(["multi-version"], current)).toBe(true);
++      expect(filter.matches(["multi-version"], other)).toBe(false);
+     });
+ 
+-    it("never matches a row that isn't itself installed", () => {
+-      const filter = new VersionFilter();
+-      const v1 = installed("a", 42);
+-      const v2 = installed("b", 42);
+-      // the mods page lists finished downloads as rows too, and those carry the same
+-      // modId; an archive is not one of the installed versions the filter is about
+-      const archive = makeMod({ id: "c", state: "downloaded", attributes: { modId: 42 } });
+-      const { getState } = seed({ [GAME_ID]: byId(v1, v2, archive) });
++    it("counts several enabled versions, which the table lists as separate rows", () => {
++      const rows = byId(installed("a", 42), installed("b", 42));
++      for (const row of Object.values(rows)) row.enabled = true;
++      const filter = new VersionFilter(() => rows);
+ 
+-      expect(filter.matches(["multi-version"], archive, getState())).toBe(false);
++      expect(filter.matches(["multi-version"], rows.a)).toBe(true);
++      expect(filter.matches(["multi-version"], rows.b)).toBe(true);
+     });
+ 
+-    it.each<[string, unknown]>([
+-      ["undefined", undefined],
+-      ["null", null],
+-      ["empty string", ""],
+-      ["zero", 0],
+-    ])("never groups mods whose mod id is %s", (_label, modId) => {
+-      // manually installed mods have no modId at all, and the mods reducer only drops an
+-      // attribute when it is set to undefined, so a failed meta lookup can leave a nullish
+-      // or empty one behind. All of these mean "no mod id" - grouping on them reports
+-      // unrelated mods as versions of each other
+-      const filter = new VersionFilter();
+-      const one = installed("a", modId);
+-      const two = installed("b", modId);
+-      const { getState } = seed({ [GAME_ID]: byId(one, two) });
+-
+-      expect(filter.matches(["multi-version"], one, getState())).toBe(false);
+-      expect(filter.matches(["multi-version"], two, getState())).toBe(false);
++    it("matches mods without a mod id by their file name, as the dropdown does", () => {
++      // manually installed mods have no mod id at all, and a failed meta lookup can leave a
++      // nullish or empty one behind
++      for (const modId of [undefined, null, "", 0]) {
++        const old = installed("a", modId, { version: "1.0" });
++        const current = installed("b", modId, { version: "2.0" });
++        const other = installed("c", modId, { logicalFileName: "Other File" });
++        const filter = filterFor(old, current, other);
 +
++        expect(filter.matches(["multi-version"], current)).toBe(true);
++        expect(filter.matches(["multi-version"], other)).toBe(false);
++      }
+     });
+ 
+     it("counts numeric and string mod ids as the same mod", () => {
+       // modId arrives as a number from the api and as a string from some meta lookups;
+       // both have to land in the same bucket or a mod split across the two
+       // representations never registers as having multiple versions
+-      const filter = new VersionFilter();
+       const numeric = installed("a", 42);
+       const text = installed("b", "42");
+-      const { getState } = seed({ [GAME_ID]: byId(numeric, text) });
++      const filter = filterFor(numeric, text);
+ 
+-      expect(filter.matches(["multi-version"], numeric, getState())).toBe(true);
+-      expect(filter.matches(["multi-version"], text, getState())).toBe(true);
++      expect(filter.matches(["multi-version"], numeric)).toBe(true);
++      expect(filter.matches(["multi-version"], text)).toBe(true);
+     });
+ 
+     it("combines with the other presets as an or", () => {
+-      const filter = new VersionFilter();
+       const single = makeMod({
+         id: "a",
+         state: "installed",
+         attributes: { modId: 42, source: "nexus", version: "1.0.0", newestVersion: "1.1.0" },
+       });
+-      const { getState } = seed({ [GAME_ID]: byId(single) });
++      const filter = filterFor(single);
+ 
+-      expect(filter.matches(["multi-version"], single, getState())).toBe(false);
+-      expect(filter.matches(["multi-version", "has-update"], single, getState())).toBe(true);
++      expect(filter.matches(["multi-version"], single)).toBe(false);
++      expect(filter.matches(["multi-version", "has-update"], single)).toBe(true);
+     });
+ 
+     it("survives a game with no mods at all", () => {
+-      const filter = new VersionFilter();
+-      const orphan = installed("a", 42);
+-
+-      expect(filter.matches(["multi-version"], orphan, seed({}).getState())).toBe(false);
+-      expect(filter.matches(["multi-version"], orphan, seed({ [GAME_ID]: {} }).getState())).toBe(
+-        false,
+-      );
+-    });
+-
+-    it("survives having no active profile", () => {
+-      const filter = new VersionFilter();
+       const orphan = installed("a", 42);
+-      const harness = seed({ [GAME_ID]: byId(orphan, installed("b", 42)) });
+-      harness.setState((draft) => {
+-        draft.settings.profiles.activeProfileId = undefined;
+-      });
+ 
+-      expect(filter.matches(["multi-version"], orphan, harness.getState())).toBe(false);
++      expect(filterFor().matches(["multi-version"], orphan)).toBe(false);
++      expect(new VersionFilter(() => undefined).matches(["multi-version"], orphan)).toBe(false);
+     });
+   });
+ 
+@@ -218,7 +187,6 @@ describe("VersionFilter", () => {
+     it("walks the mod list once per pass rather than once per row", () => {
+       // the reason the cache exists: matches() runs for every row, so a rescan per row
+       // makes the filter quadratic in the size of the mod list
+-      const filter = new VersionFilter();
+       // 100 mods with two installed versions each
+       const mods = byId(
+         ...Array.from({ length: 200 }, (_, idx) => installed(`m${idx}`, Math.floor(idx / 2) + 1)),
+@@ -231,95 +199,97 @@ describe("VersionFilter", () => {
+           return Reflect.ownKeys(target);
+         },
+       });
+-      // matches() takes the state as an argument; seeding the proxy through the harness store
+-      // would deep-merge (and de-proxy) it
+-      const base = seed({}).getState();
+-      const state = {
+-        ...base,
+-        persistent: { ...base.persistent, mods: { [GAME_ID]: counted } },
+-      };
++      const filter = new VersionFilter(() => counted);
+ 
+       const matched = Object.values(mods).filter(
+-        (mod) => filter.matches(["multi-version"], mod, state) === true,
++        (mod) => filter.matches(["multi-version"], mod) === true,
+       );
+ 
+       expect(scans).toBe(1);
+       expect(matched).toHaveLength(200);
+     });
+ 
+-    it("picks up an uninstall on the next pass", () => {
+-      const filter = new VersionFilter();
++    it("picks up removed and added versions on the next pass", () => {
+       const v1 = installed("a", 42);
+       const v2 = installed("b", 42);
+-      const harness = seed({ [GAME_ID]: byId(v1, v2) });
+-
+-      expect(filter.matches(["multi-version"], v1, harness.getState())).toBe(true);
++      // the table replaces its list on every change, which is what invalidates the cache
++      let rows = byId(v1, v2);
++      const filter = new VersionFilter(() => rows);
++      expect(filter.matches(["multi-version"], v1)).toBe(true);
+ 
+-      // the reducer replaces the slice on uninstall, and that replacement is what
+-      // invalidates the cache
+-      harness.setState((draft) => {
+-        draft.persistent.mods[GAME_ID] = byId(v1);
+-      });
++      rows = byId(v1);
++      expect(filter.matches(["multi-version"], v1)).toBe(false);
+ 
+-      expect(filter.matches(["multi-version"], v1, harness.getState())).toBe(false);
++      rows = byId(v1, v2);
++      expect(filter.matches(["multi-version"], v1)).toBe(true);
+     });
+ 
+-    it("picks up a second version being installed on the next pass", () => {
+-      const filter = new VersionFilter();
++    it("keeps two filter instances independent", () => {
+       const v1 = installed("a", 42);
+       const v2 = installed("b", 42);
+-      const harness = seed({ [GAME_ID]: byId(v1) });
+ 
+-      expect(filter.matches(["multi-version"], v1, harness.getState())).toBe(false);
+-
+-      harness.setState((draft) => {
+-        draft.persistent.mods[GAME_ID] = byId(v1, v2);
+-      });
+-
+-      expect(filter.matches(["multi-version"], v1, harness.getState())).toBe(true);
++      expect(filterFor(v1, v2).matches(["multi-version"], v1)).toBe(true);
++      expect(filterFor(v1).matches(["multi-version"], v1)).toBe(false);
+     });
++  });
+ 
+-    it("does not carry counts across a game switch", () => {
+-      // one filter instance serves the mods page for every game, so counts from the
+-      // game the user came from must not decide what the next game shows
+-      const filter = new VersionFilter();
+-      const skyrimV1 = installed("a", 42);
+-      const skyrimV2 = installed("b", 42);
+-      const falloutOnly = installed("c", 42);
+-      const harness = seed({
+-        [GAME_ID]: byId(skyrimV1, skyrimV2),
+-        [OTHER_GAME_ID]: byId(falloutOnly),
+-      });
+-
+-      expect(filter.matches(["multi-version"], skyrimV1, harness.getState())).toBe(true);
+-
+-      harness.setState((draft) => {
+-        draft.persistent.profiles[OTHER_PROFILE_ID] = makeProfile({
+-          id: OTHER_PROFILE_ID,
+-          gameId: OTHER_GAME_ID,
+-        });
+-        draft.settings.profiles.activeProfileId = OTHER_PROFILE_ID;
+-      });
+-      expect(filter.matches(["multi-version"], falloutOnly, harness.getState())).toBe(false);
 +  describe("multi-version across the files of one mod page", () => {
 +    function matching(mods: IMod[]): string[] {
-+      const filter = new VersionFilter();
-+      const state = seed({ [GAME_ID]: byId(...mods) }).getState();
++      const filter = filterFor(...mods);
 +      return mods
-+        .filter((mod) => filter.matches(["multi-version"], mod, state) === true)
++        .filter((mod) => filter.matches(["multi-version"], mod) === true)
 +        .map((mod) => mod.id)
 +        .sort();
 +    }
@@ -51,7 +410,11 @@ index 01dc073..99b526e 100644
 +        ]),
 +      ).toEqual([]);
 +    });
-+
+ 
+-      harness.setState((draft) => {
+-        draft.settings.profiles.activeProfileId = PROFILE_ID;
+-      });
+-      expect(filter.matches(["multi-version"], skyrimV1, harness.getState())).toBe(true);
 +    it("matches only the file that has two versions installed", () => {
 +      expect(
 +        matching([
@@ -60,8 +423,13 @@ index 01dc073..99b526e 100644
 +          installed("hd", 42, { logicalFileName: "HD Textures" }),
 +        ]),
 +      ).toEqual(["v1", "v2"]);
-+    });
-+
+     });
+ 
+-    it("keeps two filter instances independent", () => {
+-      const one = new VersionFilter();
+-      const two = new VersionFilter();
+-      const v1 = installed("a", 42);
+-      const v2 = installed("b", 42);
 +    it("matches files the way the mods table offers versions in its dropdown", () => {
 +      // the table compares file names without their version, and files that were updated
 +      // to the same newest file
@@ -78,7 +446,13 @@ index 01dc073..99b526e 100644
 +        ]),
 +      ).toEqual(["new", "old"]);
 +    });
-+
+ 
+-      expect(one.matches(["multi-version"], v1, seed({ [GAME_ID]: byId(v1, v2) }).getState())).toBe(
+-        true,
+-      );
+-      expect(two.matches(["multi-version"], v1, seed({ [GAME_ID]: byId(v1) }).getState())).toBe(
+-        false,
+-      );
 +    it("does not count files without a name or newest file id as versions of each other", () => {
 +      // nothing tells such files apart from separate files of the page, and the mods table
 +      // doesn't offer them as versions of each other either
@@ -88,11 +462,11 @@ index 01dc073..99b526e 100644
 +          installed("b", 42, { logicalFileName: undefined }),
 +        ]),
 +      ).toEqual([]);
-+    });
-+  });
+     });
+   });
  });
 diff --git a/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx b/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx
-index 67f2684..04d2985 100644
+index 67f2684..17bf51e 100644
 --- a/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx
 +++ b/src/renderer/src/extensions/mod_management/util/VersionFilter.tsx
 @@ -6,6 +6,8 @@ import type { IState } from "../../../types/IState";
@@ -104,61 +478,85 @@ index 67f2684..04d2985 100644
  import updateState, { isIdValid } from "./modUpdateState";
  
  const PRESET_OPTIONS = [
-@@ -79,8 +81,8 @@ class VersionFilter implements ITableFilter {
+@@ -79,12 +81,15 @@ class VersionFilter implements ITableFilter {
    public raw = true;
    public dataId = "$";
  
 -  // installed versions per Nexus mod id, cached so we don't rescan the mod
 -  // list for every row we're asked to match
-+  // installed versions of the same file per installed mod, cached so we don't rescan
-+  // the mod list for every row we're asked to match
-   private mCachedMods: Record<string, IMod> | undefined;
+-  private mCachedMods: Record<string, IMod> | undefined;
++  // versions of the same file per mod, cached so we don't rescan the mod list for every
++  // row we're asked to match
++  private mCachedMods: Record<string, IModWithState> | undefined;
    private mVersionCounts: Record<string, number> = {};
  
-@@ -104,7 +106,7 @@ class VersionFilter implements ITableFilter {
-     if (
-       filter.includes("multi-version") &&
-       value.state === "installed" &&
--      (this.versionCounts(state)[value.attributes?.modId] ?? 0) > 1
-+      (this.versionCounts(state)[value.id] ?? 0) > 1
-     ) {
+-  public matches(filter: any, value: any, state: IState): boolean {
++  /** @param getMods everything the mods table lists, finished downloads included */
++  constructor(private getMods: () => Record<string, IModWithState> | undefined) {}
++
++  public matches(filter: any, value: any): boolean {
+     if (value === undefined) {
+       return undefined;
+     }
+@@ -101,11 +106,7 @@ class VersionFilter implements ITableFilter {
        return true;
      }
-@@ -128,9 +130,13 @@ class VersionFilter implements ITableFilter {
+ 
+-    if (
+-      filter.includes("multi-version") &&
+-      value.state === "installed" &&
+-      (this.versionCounts(state)[value.attributes?.modId] ?? 0) > 1
+-    ) {
++    if (filter.includes("multi-version") && (this.versionCounts()[value.id] ?? 0) > 1) {
+       return true;
+     }
+ 
+@@ -128,22 +129,25 @@ class VersionFilter implements ITableFilter {
    }
  
    /**
 -   * how many versions of each mod are installed, keyed by Nexus mod id. Rebuilt only
 -   * when the mod list it was derived from actually changed, so a single filter pass
 -   * walks the list once rather than once per row.
-+   * how many installed versions of its file each installed mod has, the mod itself
-+   * included, keyed by mod id. A Nexus mod id alone doesn't make two mods versions of
-+   * each other: a mod page can offer separate files, such as an optional addon next to
-+   * the main file. Files are matched as the mods table matches the versions in its
-+   * dropdown, except that several enabled versions still count. Rebuilt only when the
-+   * mod list it was derived from actually changed, so a single filter pass walks the
-+   * list once rather than once per row.
++   * how many versions of its file each mod has, the mod itself included, keyed by mod id.
++   * A Nexus mod id alone doesn't make two mods versions of each other: a mod page can
++   * offer separate files, such as an optional addon next to the main file. Versions are
++   * the ones the table offers in its dropdown, so an older archive that is only downloaded
++   * counts (#52), except that several enabled versions still count as well. Rebuilt only
++   * when the mod list changed, so a single filter pass walks the list once rather than
++   * once per row.
     */
-   private versionCounts(state: IState): Record<string, number> {
-     const mods = state.persistent.mods?.[activeGameId(state)];
-@@ -138,12 +144,15 @@ class VersionFilter implements ITableFilter {
+-  private versionCounts(state: IState): Record<string, number> {
+-    const mods = state.persistent.mods?.[activeGameId(state)];
++  private versionCounts(): Record<string, number> {
++    const mods = this.getMods();
+ 
      if (mods !== this.mCachedMods) {
        this.mCachedMods = mods;
  
-+      // a nullish or empty modId is "no mod id", not an id every such mod shares
-+      const installed = Object.values<IMod>(mods ?? {}).filter(
-+        (mod) => mod.state === "installed" && mod.attributes?.modId,
-+      ) as IModWithState[];
-+
        const counts: Record<string, number> = {};
 -      for (const mod of Object.values<IMod>(mods ?? {})) {
 -        const modId = mod.attributes?.modId;
 -        // a nullish or empty modId is "no mod id", not an id every such mod shares
 -        if (mod.state === "installed" && modId) {
 -          counts[modId] = (counts[modId] ?? 0) + 1;
-+      for (const versions of groupMods(installed, { groupBy: "file", multipleEnabled: true })) {
++      const rows = Object.values<IModWithState>(mods ?? {}).filter((mod) => mod !== undefined);
++      for (const versions of groupMods(rows, { groupBy: "file", multipleEnabled: true })) {
 +        for (const mod of versions) {
 +          counts[mod.id] = versions.length;
          }
        }
        this.mVersionCounts = counts;
+diff --git a/src/renderer/src/extensions/mod_management/views/ModList.tsx b/src/renderer/src/extensions/mod_management/views/ModList.tsx
+index a76c286..31f7c85 100644
+--- a/src/renderer/src/extensions/mod_management/views/ModList.tsx
++++ b/src/renderer/src/extensions/mod_management/views/ModList.tsx
+@@ -990,7 +990,7 @@ class ModList extends ComponentEx<IProps, IComponentState> {
+           return t("Update available");
+         }
+       },
+-      filter: new VersionFilter(),
++      filter: new VersionFilter(() => this.state.modsWithState),
+     };
+ 
+     this.modVariantDetailAttribute = {
