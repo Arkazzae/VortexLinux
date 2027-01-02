@@ -25,7 +25,22 @@ and try the fixes. In order of appearance:
 - **Yagz** fixed hardlink deployment into the Proton prefix, Baldur's Gate 3
   mods with a wrapper folder and the hash worker missing from rebuilt packages
   (#37, #38, #39)
+- **GentleBurr** reported Skyrim SE saves opening from the Linux home instead of
+  the Proton prefix (#40)
+- **blackwing12344** reported config mods being refused for games on another
+  drive (#42)
 - **ruZeph** tracked down and fixed purge hanging for minutes on Cyberpunk 2077
-  (#44, #45)
+  (#44, #45), and worked out which mods the "Multiple versions installed" filter
+  should show (#52, #53)
+- **qnqelle** reported the maximized window spilling over the screen on COSMIC
+  (#49)
+- **vertigo-red** traced that to XWayland and suggested picking Wayland by
+  default (#49)
+- **EterniaLogic** reported tools not starting with the Flatpak version of Steam
+  (#50)
+- **User-user00** reported Gothic 1 Remake not being manageable and the AppImage
+  not coming back after a restart (#54, #57)
+- **BrygoMcGoo** reported missing INI files when switching games (#56) and found
+  Vortex using the Creation Kit's folder instead of Fallout 4's (#59)
 
 Found something? [Open an issue](https://github.com/Arkazzae/VortexLinux/issues/new).
