@@ -17,6 +17,9 @@ publishes a new Vortex version, taking any pending notes with it.
   and INI changes from that time stay in `steamapps/compatdata/1946160`
   (Fallout 4) or `1946180` (Skyrim): copy what you need to the same place in
   `377160` or `489830`. (#59)
+- The *Multiple versions installed* filter in the Mods table now shows every mod
+  with a version dropdown, also when the other version is only a downloaded
+  archive. (#52)
 
 ## 2.12.0-4 - 2026-12-31
 
