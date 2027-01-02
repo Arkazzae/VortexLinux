@@ -10,6 +10,8 @@ publishes a new Vortex version, taking any pending notes with it.
 
 ## Unreleased
 
+## 2.12.0-5 - 2027-01-02
+
 - Fallout 4 and Skyrim Special Edition now use their own Wine prefix when the
   Creation Kit is installed next to them. Vortex took the Creation Kit's prefix
   instead, so it reported missing INI files, and F4SE and SKSE started the game
